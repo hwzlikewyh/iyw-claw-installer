@@ -109,7 +109,7 @@ wxWidgets 源码（Linux 还需 GTK 3 开发包），运行：
 WX_SOURCE_DIR=/path/to/wxWidgets ./scripts/build-unix.sh
 ```
 
-macOS 支持路径为 Intel / Apple Silicon，要求 macOS 13.5+；检查签名、应用标识和版本后部署应用。
+macOS 支持路径为 Intel / Apple Silicon，安装向导构建基线为 11.0；按实际系统版本查询兼容应用与组件，检查签名、应用标识、版本和包内最低系统要求后部署。macOS 11 仍需兼容制品和实机验收，见 [系统兼容](docs/macos-system-compatibility.md)。
 Linux 检查 glibc 2.35+、GTK 3、WebKitGTK 4.1；从签名 AppImage 解包运行，避免目标机依赖 FUSE。
 两端先在用户目录暂存，保留旧 app 备份，环境和应用检查失败时恢复旧 app。
 系统库缺失时提供具体包名；Node、Git、uv 等受管组件由环境助手补齐。

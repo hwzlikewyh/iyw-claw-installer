@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 if(APPLE)
-  set(CMAKE_OSX_DEPLOYMENT_TARGET "13.5" CACHE STRING "Minimum supported macOS version")
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum supported macOS version")
 endif()
 project(IywClawInstaller VERSION 0.2.23 LANGUAGES CXX)
 include(scripts/brand.cmake)
@@ -31,7 +31,7 @@ set(wxUSE_NANOSVG OFF CACHE BOOL "" FORCE)
 set(wxUSE_ARTPROVIDER_TANGO OFF CACHE BOOL "" FORCE)
 add_subdirectory("${WX_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/wx" EXCLUDE_FROM_ALL)
 add_executable(iyw-installer WIN32 MACOSX_BUNDLE
-  src/main.cpp src/installer.cpp src/release.cpp src/candidate.cpp src/brand_install.cpp src/brand_runtime.cpp src/download.cpp src/progress.cpp src/environment.cpp
+  src/system_compatibility.cpp src/main.cpp src/installer.cpp src/release.cpp src/candidate.cpp src/brand_install.cpp src/brand_runtime.cpp src/download.cpp src/progress.cpp src/environment.cpp
   src/environment_plan.cpp src/environment_inventory.cpp src/environment_prefetch.cpp src/controls.cpp
   src/window.cpp src/window_paint.cpp src/window_art.cpp src/window_motion.cpp src/window_progress.cpp src/window_actions.cpp)
 target_link_libraries(iyw-installer PRIVATE wx::core wx::base)

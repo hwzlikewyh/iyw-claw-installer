@@ -54,6 +54,10 @@ void VerifyMacBundle(const fs::path& bundle,const Release& release,const fs::pat
         throw std::runtime_error("无法读取 macOS 应用版本。");
     auto version=ReadOutput(log);while(!version.empty()&&(version.back()=='\n'||version.back()=='\r'))version.pop_back();
     if(version!=release.version)throw std::runtime_error("macOS 应用版本与发布版本不匹配。");
+    if(RunCommand({"/usr/libexec/PlistBuddy",{"-c","Print :LSMinimumSystemVersion",plist.string()},log,10})!=0)
+        throw std::runtime_error("无法读取 macOS 安装包的最低系统要求。");
+    auto minimum=ReadOutput(log);while(!minimum.empty()&&(minimum.back()=='\n'||minimum.back()=='\r'))minimum.pop_back();
+    RequireMacOS(minimum);
     RequireBrandRuntime(bundle/"Contents/MacOS/iyw-claw");
 #else
     (void)bundle;(void)release;(void)log;

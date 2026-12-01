@@ -69,10 +69,8 @@ void CheckSystem(FileWork& work){
     if(geteuid()==0)throw std::runtime_error("请用普通用户运行安装向导，避免将运行环境安装到 root 账户。");
     const auto platform=CurrentPlatform();work.progress.checks.push_back("系统："+platform.target+" / "+platform.arch);
 #ifdef __APPLE__
-    char version[128]{};size_t count=sizeof(version);
-    if(sysctlbyname("kern.osproductversion",version,&count,nullptr,0))throw std::runtime_error("无法识别 macOS 版本。");
-    unsigned major=0,minor=0;sscanf(version,"%u.%u",&major,&minor);
-    if(major<13||(major==13&&minor<5))throw std::runtime_error("原助理当前运行环境需要 macOS 13.5 或更新版本。");
+    const auto version=CurrentOSVersion();
+    RequireMacOS("11.0");
     work.progress.checks.push_back(std::string("macOS ")+version+"：版本检查通过；系统自带 WKWebView。");
 #else
     unsigned major=0,minor=0;sscanf(gnu_get_libc_version(),"%u.%u",&major,&minor);

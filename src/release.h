@@ -10,6 +10,9 @@ inline bool IsOptionalPreset(const std::string& id) {
         id == "agent-reach" || id == "cua-driver";
 }
 Platform CurrentPlatform();
+std::string CurrentOSVersion();
+void RequireMacOS(const std::string& minimum);
+void RequireNodeOS(const std::string& version);
 fs::path DefaultInstallRoot();
 fs::path CreateStaging();
 Release ParseRelease(const std::string& body);

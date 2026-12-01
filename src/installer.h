@@ -29,6 +29,7 @@ struct Release {
     std::string packageKind;
     std::string releaseId;
     std::string channel = "stable";
+    std::string minOSVersion;
 };
 struct UpdateRequest {
     fs::path destination;

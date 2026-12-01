@@ -57,7 +57,7 @@ def notices(destination):
         f"安装完成后点击“启动{os.environ.get('IYW_BRAND_NAME', '原助理')}”。已安装且健康的组件会复用。\n"
         "Windows 发布包的签名状态以发布页 SHA256SUMS 和系统签名验证为准。\n"
         "Windows：支持 Windows 10、11，暂不支持 Win7 系统。\n"
-        "macOS: 13.5+，Intel/Apple Silicon 通用包；首次打开受 Gatekeeper 管理。\n"
+        "macOS: 11.0+，Intel/Apple Silicon 通用包；首次打开受 Gatekeeper 管理。\n"
         "Linux: Ubuntu 22.04+ / Debian 12+；DEB 自动声明 GTK/curl/archive/sodium/WebKitGTK 依赖。\n"
         "源码及构建记录：https://github.com/hwzlikewyh/iyw-claw-installer\n",
         encoding="utf-8",
@@ -121,6 +121,22 @@ def finalize_windows():
         zip_folder(extracted, archive)
 
 
+def verify_macos_deployment(executable, archs):
+    for arch in archs:
+        commands = run("otool", "-arch", arch, "-l", executable)
+        versions = []
+        for command in re.split(r"Load command \d+", commands):
+            key = "minos" if "cmd LC_BUILD_VERSION" in command else "version"
+            if "cmd LC_BUILD_VERSION" not in command and "cmd LC_VERSION_MIN_MACOSX" not in command:
+                continue
+            match = re.search(rf"\b{key}\s+(\d+\.\d+(?:\.\d+)?)", command)
+            if match:
+                parts = tuple(map(int, match[1].split(".")))
+                versions.append(parts + (0,) * (3 - len(parts)))
+        if not versions or max(versions) > (11, 0, 0):
+            raise RuntimeError(f"Installer {arch} must support macOS 11.0: {versions}")
+
+
 def macos():
     source = ROOT / f"build-native/bin/{APP_NAME}.app"
     folder = STAGING / "macos"
@@ -131,6 +147,7 @@ def macos():
     archs = run("lipo", "-archs", executable).split()
     if set(archs) != {"arm64", "x86_64"}:
         raise RuntimeError(f"Expected universal app, got {archs}")
+    verify_macos_deployment(executable, archs)
     linked = run("otool", "-L", executable)
     for line in linked.splitlines():
         if "compatibility version" in line and not line.strip().startswith(("/usr/lib/", "/System/Library/")):
@@ -138,7 +155,7 @@ def macos():
     plist_path = bundle / "Contents/Info.plist"
     with plist_path.open("rb") as source_plist:
         plist = plistlib.load(source_plist)
-    plist["LSMinimumSystemVersion"] = "13.5"
+    plist["LSMinimumSystemVersion"] = "11.0"
     with plist_path.open("wb") as output:
         plistlib.dump(plist, output)
     notices(bundle / "Contents/Resources/licenses")

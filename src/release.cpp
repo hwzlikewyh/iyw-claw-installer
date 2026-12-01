@@ -51,6 +51,7 @@ Release ParseRelease(const std::string& body) {
         if (channel != "stable" && channel != "beta") throw std::runtime_error("Fusion 返回了无效发布通道。");
         if (channel == "beta" && std::string(setup::Brand().releaseId).empty())
             throw std::runtime_error("正式安装向导不能安装测试版。");
+        RequireMacOS(data.value("min_os_version",std::string()));
         const auto platform=CurrentPlatform();
         if(platform.target=="windows"&&platform.arch=="x86_64"&&data.contains("app_payload")) {
             const auto& payload=data.at("app_payload");
@@ -82,13 +83,14 @@ Release ParseRelease(const std::string& body) {
             [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         release.channel = channel;
         release.releaseId = data.value("release_id", std::string());
+        release.minOSVersion = data.value("min_os_version", std::string());
         return release;
     } catch (const nlohmann::json::exception&) {
         throw std::runtime_error("Fusion 版本响应格式异常，请稍后重试。");
     }
 }
 bool ValidateRequestedRelease(const Release& release, std::string& error) {
-    try { Version(release.version); }
+    try { Version(release.version); RequireMacOS(release.minOSVersion); }
     catch (const std::exception& exception) { error = exception.what(); return false; }
     if (!DownloadURL(release.url) || !ValidDigest(release.sha256) || release.size == 0 ||
         release.size > MaxPackageBytes) {
@@ -107,7 +109,7 @@ Release ResolveChannelRelease(const Platform& platform, InstallJob& job,const st
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto url = std::string(FusionBase) + "/app-updates/v1/check/" + platform.target + "/" + platform.arch +
         "/0.0.0?product=iyw-claw&runtime=desktop&brandId=" + Brand().id +
-        "&channel=" + channel + "&reason=manual&t=" + std::to_string(stamp);
+        "&channel=" + channel + "&osVersion=" + CurrentOSVersion() + "&reason=manual&t=" + std::to_string(stamp);
     std::string body;
     ReadHttps(url, [&body](const char* bytes, std::size_t count) {
         if (body.size() + count > MiB) throw std::runtime_error("Fusion 版本响应过大。");

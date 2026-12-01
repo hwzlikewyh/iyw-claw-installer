@@ -9,7 +9,7 @@ void ResolvePresetEnvironment(const Release& release,FileWork& work){
     using Json=nlohmann::json;const auto platform=CurrentPlatform();
     const Json request={{"schemaVersion",1},{"installationId","yuan-installer-environment"},
         {"clientVersion",release.version},{"pcVersion",release.version},{"channel","stable"},
-        {"runtime","desktop"},{"target",platform.target},{"arch",platform.arch},{"inventory",Json::array()}};
+        {"runtime","desktop"},{"target",platform.target},{"arch",platform.arch},{"osVersion",CurrentOSVersion()},{"inventory",Json::array()}};
     std::string response;
     PostHttps(std::string(FusionBase)+"/app-updates/v1/environment/resolve",request.dump(),
         [&](const char* bytes,std::size_t count){if(response.size()+count>MiB)throw std::runtime_error("环境计划响应过大。");response.append(bytes,count);},work.job);
@@ -23,6 +23,8 @@ void ResolvePresetEnvironment(const Release& release,FileWork& work){
         if(!plan.at("actions").is_array()||plan.at("actions").size()>32)throw std::runtime_error("预置环境清单格式无效。");
         for(const auto& action:plan.at("actions")){
             const auto& artifact=action.at("artifact");
+            RequireMacOS(artifact.value("minOsVersion",std::string()));
+            if(action.at("componentId")=="node")RequireNodeOS(action.at("version").get<std::string>());
             PresetComponent component{action.at("componentId"),action.at("version"),artifact.at("versionId"),
                 artifact.at("artifactId"),artifact.at("sha256"),false,artifact.at("size")};
             const bool core=component.id=="node"||component.id=="git"||component.id=="uv";

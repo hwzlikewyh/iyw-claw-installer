@@ -2,7 +2,7 @@
 set -euo pipefail
 project_dir=$(cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_dir"
-export MACOSX_DEPLOYMENT_TARGET=13.5
+export MACOSX_DEPLOYMENT_TARGET=11.0
 sdk_path=$(xcrun --sdk macosx --show-sdk-path)
 dependency_root="$project_dir/.cache/macos-deps"
 mkdir -p "$dependency_root"
@@ -42,14 +42,14 @@ for feature in OPENSSL MBEDTLS NETTLE LIBB2 LZ4 LZO LZMA ZSTD BZip2 LIBXML2 \
   archive_options+=("-DENABLE_$feature=OFF")
 done
 cmake -S .cache/libarchive-3.8.11 -B "$dependency_root/archive-build" -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.5 \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
   '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_INSTALL_PREFIX="$universal" \
   -DBUILD_SHARED_LIBS=OFF -DENABLE_ZLIB=ON "${archive_options[@]}" \
   -DZLIB_INCLUDE_DIR="$sdk_path/usr/include" -DZLIB_LIBRARY="$sdk_path/usr/lib/libz.tbd"
 cmake --build "$dependency_root/archive-build" --parallel 3
 cmake --install "$dependency_root/archive-build"
 cmake -S . -B build-native -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=13.5 \
+  -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 \
   '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' \
   -DWX_SOURCE_DIR="$project_dir/.cache/wxWidgets-3.2.12" \
   -DCURL_INCLUDE_DIR="$sdk_path/usr/include" -DCURL_LIBRARY="$sdk_path/usr/lib/libcurl.tbd" \
