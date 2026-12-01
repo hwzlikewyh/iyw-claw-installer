@@ -17,6 +17,9 @@ struct WmfInstallRequest {
     fs::path serviceLog;
 };
 int RunCommand(const Command& command, const std::function<void()>& poll = {});
+#ifdef _WIN32
+int RunIdentityCommand(const Command& command, const std::string& request);
+#endif
 int RunWmfInstallerElevated(const WmfInstallRequest& request,
     const std::function<void()>& poll = {});
 int RunWmfElevatedWorker(const fs::path& session);

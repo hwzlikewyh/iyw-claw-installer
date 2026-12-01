@@ -6,6 +6,7 @@
 #include <stdexcept>
 namespace setup {
 namespace {
+constexpr DWORD AppExitTimeoutMs = 60000;
 std::vector<char> UserToken(HANDLE process) {
     HANDLE raw=nullptr;if(!OpenProcessToken(process,TOKEN_QUERY,&raw))throw std::runtime_error("无法核对应用进程所属用户。");
     Handle token(raw);DWORD size=0;GetTokenInformation(token.get(),TokenUser,nullptr,0,&size);
@@ -73,24 +74,18 @@ void SelectChildren(std::vector<Process>& targets) {
         }
     }
 }
-void TerminateSelected(Process& process) {
-    if(WaitForSingleObject(process.handle.get(),0)==WAIT_OBJECT_0)return;
-    Handle control(OpenProcess(PROCESS_TERMINATE|SYNCHRONIZE,FALSE,process.id));
-    // 原始句柄仍有效且尚未退出，PID 不能在重新开句柄期间被复用。
-    if(WaitForSingleObject(process.handle.get(),0)==WAIT_OBJECT_0)return;
-    if(!control||!TerminateProcess(control.get(),0)||WaitForSingleObject(control.get(),5000)!=WAIT_OBJECT_0)
-        throw std::runtime_error("原助理文件仍被占用，请关闭相关任务后重试。");
-}
 }
 void StopInstalledProcesses(const fs::path& root) {
     auto targets=FindProcesses(root);SelectChildren(targets);
     for(const auto& process:targets)if(process.selected)EnumWindows(CloseWindowForProcess,process.id);
-    constexpr DWORD CloseGraceMs=1500;
-    const auto deadline=GetTickCount64()+CloseGraceMs;
-    for(auto& process:targets) {
+    const auto deadline=GetTickCount64()+AppExitTimeoutMs;
+    for(const auto& process:targets) {
         if(!process.selected)continue;
         const auto now=GetTickCount64();const auto timeout=now<deadline?static_cast<DWORD>(deadline-now):0;
-        if(WaitForSingleObject(process.handle.get(),timeout)!=WAIT_OBJECT_0)TerminateSelected(process);
+        const auto wait=WaitForSingleObject(process.handle.get(),timeout);
+        if(wait==WAIT_TIMEOUT)
+            throw std::runtime_error("原助理仍在运行。请保存任务并从原助理菜单退出，然后重试。");
+        if(wait!=WAIT_OBJECT_0)throw std::runtime_error("无法确认原助理的退出状态，请重试。");
     }
     // 退出过程中重新启动的 app 子进程不能被当成已经停止。
     for(const auto& process:FindProcesses(root))if(process.selected)
@@ -121,14 +116,9 @@ void ReportUpdateFailure(const UpdateRequest& request, const std::string& detail
 void AwaitUpdateParent(const UpdateRequest& request) {
     auto parent = UpdateParent(request);
     WriteDurableJSON(request.readyFile,{{"pid",GetCurrentProcessId()},{"protocol",2}});
-    constexpr DWORD HandoffTimeoutMs = 60000;
-    const auto wait = WaitForSingleObject(parent.get(), HandoffTimeoutMs);
+    const auto wait = WaitForSingleObject(parent.get(), AppExitTimeoutMs);
     if (wait == WAIT_OBJECT_0) return;
     if (wait != WAIT_TIMEOUT) throw std::runtime_error("无法确认旧原助理的退出状态。");
-    if (!request.silent && request.release.packageKind == PayloadKind) {
-        StopInstalledProcesses(request.destination);
-        if (WaitForSingleObject(parent.get(), 0) == WAIT_OBJECT_0) return;
-    }
-    throw std::runtime_error("等待原助理退出超时，更新未开始。");
+    throw std::runtime_error("等待原助理退出超时，更新未开始。请保存任务并从原助理菜单退出，然后重试。");
 }
 }

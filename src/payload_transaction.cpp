@@ -197,6 +197,11 @@ void LockDirectInstall(FileWork& work) {
     if(!lock||GetLastError()==ERROR_ALREADY_EXISTS)throw std::runtime_error("另一个安装或卸载正在进行，请稍后重试。");
     work.installLock=std::shared_ptr<void>(lock.release(),HandleClose{});
 }
+void PrepareDirectUninstall(FileWork& work) {
+    LockDirectInstall(work);
+    if(fs::exists(Journal(work)) || fs::exists(work.progress.destination / LegacyPendingMarker))
+        throw std::runtime_error("发现未完成的安装事务。请先运行安装向导完成修复，再卸载。");
+}
 void RecoverDirectInstall(FileWork& work) {
     LockDirectInstall(work);
     RecoverLegacyInstall(work);

@@ -1,6 +1,7 @@
 #include "payload.h"
 #include "windows_support.h"
 #include "command.h"
+#include "native_share_uninstall.h"
 #include <shlobj.h>
 #include <propkey.h>
 #include <propsys.h>
@@ -139,28 +140,25 @@ std::string IdentityFailure(const fs::path& log,int code){
 }
 int RunMainIdentity(FileWork& work,const fs::path& log,bool restore){
     if(work.staging.empty())work.staging=CreateStaging();
-    const auto script=work.staging/"native-identity.ps1",state=work.deployment/"native-identity.json";
-    RequirePlainPath(script);RequirePlainPath(state);RequirePlainPath(fs::path(state.wstring()+L".new"));
+    const auto app=work.progress.destination/"app",state=work.deployment/"native-identity.json";
+    RequirePlainPath(app);RequirePlainPath(state);RequirePlainPath(fs::path(state.wstring()+L".new"));
     if(fs::exists(state)&&fs::file_size(state)>MiB)throw std::runtime_error("应用身份备份记录过大。");
-    {std::ofstream file(script,std::ios::binary);file<<"\xEF\xBB\xBF"<<RegisterMainIdentity;
-        file.close();if(!file)throw std::runtime_error("无法准备应用身份修复脚本。");}
-    std::vector<std::string> args{"-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass",
-        "-File",script.u8string(),"-AppDirectory",(work.progress.destination/"app").u8string(),"-StateFile",state.u8string()};
-    if(restore)args.push_back("-Restore");
-    return RunCommand({PowerShell(),args,log,180,work.staging});
+    const auto shell=PowerShell();
+    const auto windows=shell.parent_path().parent_path().parent_path().parent_path();
+    const Json request={{"app",app.u8string()},{"state",state.u8string()},{"restore",restore}};
+    return RunIdentityCommand({shell,{"-NoLogo","-NoProfile","-NonInteractive","-Command",RegisterMainIdentity},log,180,windows},request.dump());
 }
 void RegisterNativeShare(FileWork& work){
     if(Brand().id!="iyw")return;
-    const auto script=work.progress.destination/fs::u8path("app/native-share/register.ps1");
+    const auto package=work.progress.destination/"app/native-share/IywAssistant.ShareTarget.msix";
     const bool required=RestoreShellResources(work);
     const auto log=work.staging/"native-share-register.log";
     try{
-        RequirePlainPath(script);
-        if(!required&&!fs::is_regular_file(script))return;
+        RequirePlainPath(package);
+        if(!required&&!fs::is_regular_file(package))return;
         constexpr int unsupportedIdentity=23;
-        const auto code=required?RunMainIdentity(work,log,false):RunCommand({PowerShell(),
-            {"-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",script.u8string()},log,180,script.parent_path()});
-        if(required&&code==unsupportedIdentity){work.progress.events.push_back("此 Windows 版本不支持系统分享身份，已跳过。");return;}
+        const auto code=RunMainIdentity(work,log,false);
+        if(code==unsupportedIdentity){work.progress.events.push_back("此 Windows 版本不支持系统分享身份，已跳过。");return;}
         if(required&&code!=0)throw std::runtime_error(IdentityFailure(log,code));
         work.progress.events.push_back(code==0?"系统分享入口已为当前用户注册。":"系统分享入口暂未注册，原助理启动时会自动检查并重试。注册退出码="+std::to_string(code));
     }catch(const std::exception& error){if(required)throw;work.progress.events.push_back(std::string("系统分享入口暂未注册，原助理启动时会自动检查并重试：")+error.what());}
@@ -217,14 +215,10 @@ void UninstallDirect(const fs::path& root){
     if(DirectNeedsElevation(root)){UninstallDirectElevated(root);return;}
     RequirePlainPath(root);InstallJob job;Snapshot state;state.destination=root;
     FileWork work{job,{},state,std::chrono::steady_clock::now(),{}};
-    RecoverDirectInstall(work);StopInstalledProcesses(root);
+    PrepareDirectUninstall(work);StopInstalledProcesses(root);
     const bool hasMain=fs::is_regular_file(root/"app/iyw-claw.exe");
     if(hasMain)VerifySignature(root/"app/iyw-claw.exe");
-    const auto script=root/"app/native-share/register.ps1";
-    if(Brand().id=="iyw"&&hasMain&&fs::is_regular_file(script)){
-        work.staging=CreateStaging();
-        if(RunCommand({PowerShell(),{"-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",script.u8string(),"-Unregister"},work.staging/"unregister.log",120})!=0)throw std::runtime_error("系统分享入口未移除，卸载已停止。");
-    }
+    if(Brand().id=="iyw")native_share::Unregister(root/"app");
     if(fs::exists(root/"app")){
         for(const auto& entry:fs::recursive_directory_iterator(root/"app"))RequirePlainPath(entry.path());
         fs::remove_all(root/"app");

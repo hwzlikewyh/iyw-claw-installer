@@ -19,6 +19,7 @@ void RegisterDirectInstall(const Release& release, FileWork& work);
 void StopInstalledProcesses(const fs::path& root);
 void EnsureWebView(FileWork& work);
 void RecoverDirectInstall(FileWork& work);
+void PrepareDirectUninstall(FileWork& work);
 void LockDirectInstall(FileWork& work);
 void WriteDeploymentSelection(const Release& release, FileWork& work, bool reused);
 void PollEnvironmentProgress(FileWork& work);
