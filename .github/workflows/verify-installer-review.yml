@@ -21,6 +21,7 @@ jobs:
           $repo = 'hwzlikewyh/iyw-claw-installer'
           $tag = 'v0.2.24'
           $commit = '1e961aca90eb1b9682c0151211b375b5a96ffe7f'
+          $releaseId = 464804067
           $assetId = 817609139
           $name = 'YuanAssistant-Setup-windows.exe'
           $hash = 'bb8e4641accfc3d5a472026b0cf5e17b1c724ac0e966be4fe806718df529b961'
@@ -28,11 +29,10 @@ jobs:
 
           $ref = gh api "repos/$repo/git/ref/tags/$tag" | ConvertFrom-Json
           if ($LASTEXITCODE -or $ref.object.type -ne 'commit' -or $ref.object.sha -cne $commit) { throw 'Unexpected installer tag' }
-          $release = gh release view $tag -R $repo --json databaseId,tagName,targetCommitish,isDraft | ConvertFrom-Json
-          if ($LASTEXITCODE -or !$release.isDraft -or $release.tagName -cne $tag -or $release.targetCommitish -cne $commit) { throw 'Unexpected draft release' }
-          $assets = gh api "repos/$repo/releases/$($release.databaseId)/assets?per_page=100" | ConvertFrom-Json
-          $matches = @($assets | Where-Object { $_.name -ceq $name })
-          if ($LASTEXITCODE -or $matches.Count -ne 1) { throw 'Draft must contain exactly one matching EXE' }
+          $release = gh api "repos/$repo/releases/$releaseId" | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$release.draft -or $release.id -ne $releaseId -or $release.tag_name -cne $tag -or $release.target_commitish -cne $commit) { throw 'Unexpected draft release' }
+          $matches = @($release.assets | Where-Object { $_.name -ceq $name })
+          if ($matches.Count -ne 1) { throw 'Draft must contain exactly one matching EXE' }
           $asset = $matches[0]
           if ($asset.id -ne $assetId -or $asset.state -ne 'uploaded' -or $asset.digest -cne "sha256:$hash") { throw 'Draft asset changed' }
 
