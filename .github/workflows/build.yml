@@ -7,9 +7,9 @@ on:
         type: string
         required: false
       sign_windows:
-        description: Sign on this repository runner (candidate signing uses the PC repository)
+        description: Sign Windows packages on the signing runner available to this repository
         type: boolean
-        default: false
+        default: true
   push:
     branches: [main]
     paths: ['src/**', 'resources/**', 'vendor/**', 'scripts/**', 'brands/**', 'CMakeLists.txt', '.github/workflows/build.yml']
@@ -93,7 +93,7 @@ jobs:
   windows-sign:
     name: Sign Windows installer
     needs: [brands, windows]
-    if: ${{ needs.windows.result == 'success' && inputs.sign_windows }}
+    if: ${{ needs.windows.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.sign_windows) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected)) }}
     strategy:
       fail-fast: false
       matrix:

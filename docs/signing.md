@@ -13,6 +13,8 @@
 
 ### Windows 发布流水线
 
+在 Actions 手动运行 `Build installers` 时，`sign_windows` 默认勾选。推送到受保护的 `main` 时也会在构建成功后请求签名。该任务需要本仓库可用的 `iyw-signing` runner。使用主程序仓库的签名机时，由该仓库的 `Sign Installer Release` 工作流接收安装器构建编号和源码提交。已送审文件按最终签名后的 SHA-256 识别。
+
 `.github/workflows/build.yml` 先在 GitHub 托管 runner 上构建并上传一天有效的
 `windows-signing-input` 中间包，再在 `[self-hosted, Windows, X64, iyw-signing]`
 签名机上调用固定提交的 `iyw-claw` 签名脚本。签名机需要配置仓库变量
