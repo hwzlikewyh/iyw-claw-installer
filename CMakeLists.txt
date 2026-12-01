@@ -77,6 +77,10 @@ else()
   target_compile_definitions(iyw-installer PRIVATE _GNU_SOURCE)
 endif()
 if(MSVC)
+  target_link_libraries(iyw-installer PRIVATE runtimeobject delayimp)
+  target_link_options(iyw-installer PRIVATE
+    /DELAYLOAD:api-ms-win-core-winrt-l1-1-0.dll
+    /DELAYLOAD:api-ms-win-core-winrt-string-l1-1-0.dll)
   enable_language(ASM_MASM)
   target_sources(iyw-installer PRIVATE src/windows_clock.cpp src/windows_file.cpp)
   if(CMAKE_SIZEOF_VOID_P EQUAL 4)

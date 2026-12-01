@@ -22,7 +22,9 @@ void ProbeDirectory(const fs::path& directory) {
     if(file.get()==INVALID_HANDLE_VALUE)throw fs::filesystem_error("安装目录写入检查失败",probe,std::error_code(GetLastError(),std::system_category()));
 }
 Handle StartWorker(const fs::path& request) {
-    const auto executable=CurrentInstaller();VerifySignature(executable);
+    const auto executable=CurrentInstaller();
+    const auto executableLock=OpenLocked(executable);
+    VerifySignature(executable);
     const auto arguments=L"--elevated-worker \""+request.wstring()+L"\" "+std::to_wstring(GetCurrentProcessId());
     SHELLEXECUTEINFOW launch{};launch.cbSize=sizeof(launch);
     launch.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_NOASYNC|SEE_MASK_FLAG_NO_UI;
@@ -54,6 +56,8 @@ void WaitWorkerReady(HANDLE worker,const fs::path& directory) {
 std::optional<int> ElevateInteractiveWizard() {
     if (IsElevated()) return std::nullopt;
     const auto executable = CurrentInstaller();
+    const auto executableLock = OpenLocked(executable);
+    VerifySignature(executable);
     SHELLEXECUTEINFOW launch{};
     launch.cbSize = sizeof(launch);
     launch.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;

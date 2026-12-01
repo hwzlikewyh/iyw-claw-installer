@@ -4,6 +4,7 @@
 #include "wmf_identity.h"
 #ifdef _WIN32
 #include <sddl.h>
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <memory>
@@ -95,9 +96,24 @@ fs::path NativeSystemDirectory() {
 }
 #include "wmf_package_manager.inc"
 #include "wmf_workspace.inc"
+std::vector<wchar_t> IdentityEnvironment(const std::string& request) {
+    constexpr wchar_t key[] = L"IYW_INSTALLER_IDENTITY_REQUEST=";
+    std::unique_ptr<wchar_t, decltype(&FreeEnvironmentStringsW)> inherited(GetEnvironmentStringsW(), FreeEnvironmentStringsW);
+    if(!inherited)throw std::runtime_error("无法读取身份注册所需的系统环境。");
+    std::vector<std::wstring> entries;
+    for(auto entry=inherited.get(); *entry; entry+=wcslen(entry)+1) {
+        if(_wcsnicmp(entry,key,std::size(key)-1)!=0)entries.emplace_back(entry);
+    }
+    entries.emplace_back(std::wstring(key)+fs::u8path(request).wstring());
+    std::sort(entries.begin(),entries.end(),[](const auto& left,const auto& right){
+        return CompareStringOrdinal(left.c_str(),-1,right.c_str(),-1,TRUE)==CSTR_LESS_THAN;
+    });
+    std::vector<wchar_t> block;
+    for(const auto& entry:entries)block.insert(block.end(),entry.c_str(),entry.c_str()+entry.size()+1);
+    block.push_back(L'\0');
+    return block;
 }
-int RunCommand(const Command& command,const std::function<void()>& poll){
-    if(command.elevated)return RunElevatedCommand(command,poll);
+int RunChildCommand(const Command& command,const std::function<void()>& poll,wchar_t* environment){
     std::wstring arguments=Quote(command.executable.wstring());
     for(const auto& arg:command.arguments)arguments+=L" "+Quote(fs::u8path(arg).wstring());
     auto out=OutputFile(command.output),err=OutputFile(command.output.wstring()+L".stderr");
@@ -105,7 +121,7 @@ int RunCommand(const Command& command,const std::function<void()>& poll){
     start.hStdOutput=out.get();start.hStdError=err.get();start.hStdInput=GetStdHandle(STD_INPUT_HANDLE);
     PROCESS_INFORMATION child{};
     const auto directory=command.directory.empty()?command.executable.parent_path():command.directory;
-    if(!CreateProcessW(command.executable.c_str(),arguments.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS,nullptr,
+    if(!CreateProcessW(command.executable.c_str(),arguments.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS|CREATE_UNICODE_ENVIRONMENT,environment,
         directory.c_str(),&start,&child))throw std::runtime_error("无法启动环境助手。系统错误："+std::to_string(GetLastError()));
     Handle process(child.hProcess),thread(child.hThread);
     const auto started=std::chrono::steady_clock::now();
@@ -122,10 +138,22 @@ int RunCommand(const Command& command,const std::function<void()>& poll){
     DWORD code=1;if(!GetExitCodeProcess(process.get(),&code))throw std::runtime_error("无法读取环境助手退出码。");
     return static_cast<int>(code);
 }
+}
+int RunCommand(const Command& command,const std::function<void()>& poll){
+    if(command.elevated)return RunElevatedCommand(command,poll);
+    return RunChildCommand(command,poll,nullptr);
+}
+int RunIdentityCommand(const Command& command,const std::string& request){
+    auto environment=IdentityEnvironment(request);
+    return RunChildCommand(command,{},environment.data());
+}
 int RunWmfInstallerElevated(const WmfInstallRequest& request, const std::function<void()>& poll) {
     const auto session = request.serviceLog.parent_path().filename();
     const auto directory = WmfWorkerDirectory(session);
-    const auto code = RunCommand({CurrentModulePath(), {"--wmf-elevated-worker", session.u8string()},
+    const auto executable = CurrentModulePath();
+    const auto executableLock = OpenLocked(executable);
+    VerifySignature(executable);
+    const auto code = RunCommand({executable, {"--wmf-elevated-worker", session.u8string()},
         request.serviceLog, 0, {}, true}, poll);
     for (const auto* name : WmfLogs) {
         std::error_code error;
