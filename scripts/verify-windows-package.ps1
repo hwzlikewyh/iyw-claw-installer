@@ -18,6 +18,13 @@ foreach ($path in @($executable, $archive, $manifest)) {
     }
 }
 
+$versionInfo = (Get-Item -LiteralPath $executable).VersionInfo
+foreach ($field in 'FileVersion', 'ProductVersion', 'ProductName', 'InternalName', 'FileDescription') {
+    if ([string]::IsNullOrWhiteSpace($versionInfo.$field)) {
+        throw "Windows package version resource is missing $field"
+    }
+}
+
 $signature = Get-AuthenticodeSignature -LiteralPath $executable
 if ($signature.Status -ne 'Valid') {
     throw "Windows package signature is not valid: $($signature.Status)"
