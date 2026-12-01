@@ -64,13 +64,32 @@ jobs:
           $app.CloseMainWindow() | Out-Null
           if (-not $app.WaitForExit(5000)) { throw 'Window did not close' }
           if ($app.ExitCode -ne 0) { throw 'Installer exited with an error' }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: signing_input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-signing-input-${{ matrix.brand }}
           path: ${{ env.IYW_PACKAGE_DIR }}/*
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+      - name: Record Windows signing input
+        shell: pwsh
+        env:
+          ARTIFACT_ID: ${{ steps.signing_input.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.signing_input.outputs.artifact-digest }}
+          ARTIFACT_URL: ${{ steps.signing_input.outputs.artifact-url }}
+        run: |
+          $exe = Join-Path $env:IYW_PACKAGE_DIR "$env:IYW_ARTIFACT_PREFIX-windows.exe"
+          if ($env:ARTIFACT_ID -notmatch '^[1-9][0-9]*$' -or $env:ARTIFACT_DIGEST -notmatch '^(sha256:)?[a-fA-F0-9]{64}$') {
+            throw 'Missing signing input ID or artifact SHA-256'
+          }
+          @(
+            "Windows signing input [$env:ARTIFACT_ID]($env:ARTIFACT_URL)"
+            "Commit $env:GITHUB_SHA"
+            "Run $env:GITHUB_RUN_ID, attempt $env:GITHUB_RUN_ATTEMPT"
+            "Artifact SHA-256 $($env:ARTIFACT_DIGEST -replace '^sha256:', '')"
+            "EXE SHA-256 $((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash)"
+          ) -join "`n`n" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
   windows-sign:
     name: Sign Windows installer
     needs: [brands, windows]
