@@ -21,7 +21,9 @@
 `WINDOWS_SIGN_THUMBPRINT` 和 Secret `IYW_CLAW_SAFENET_PIN`。
 
 本机 runner 位于 `D:\actions-runner-installer`，注册标签为 `iyw-signing`，
-需要 Visual Studio C++ Build Tools、CMake、PowerShell 7 和当前用户证书存储中的正式证书。
+需要 Visual Studio C++ Build Tools、CMake、PowerShell 7、PATH 中的 Python 3.12
+和当前用户证书存储中的正式证书。Windows 任务检查并复用已安装的 Python，
+避免 `setup-python` 的安装脚本受本机 Windows PowerShell 执行策略限制。
 runner 在当前登录用户下运行，以访问硬件签名令牌；网络沿用本机代理。
 签名脚本按固定提交检出，同时包含 JS 模块及 PowerShell 加载的两个 C# 签名实现。
 品牌签名任务串行执行，避免同时访问硬件令牌。
