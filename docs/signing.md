@@ -15,10 +15,16 @@
 
 在 Actions 手动运行 `Build installers` 时，`sign_windows` 默认勾选。推送到受保护的 `main` 时也会在构建成功后请求签名。该任务需要本仓库可用的 `iyw-signing` runner。使用主程序仓库的签名机时，由该仓库的 `Sign Installer Release` 工作流接收安装器构建编号和源码提交。已送审文件按最终签名后的 SHA-256 识别。
 
-`.github/workflows/build.yml` 先在 GitHub 托管 runner 上构建并上传一天有效的
+`.github/workflows/build.yml` 先在本仓库的 Windows 自托管 runner 上构建并上传一天有效的
 `windows-signing-input` 中间包，再在 `[self-hosted, Windows, X64, iyw-signing]`
 签名机上调用固定提交的 `iyw-claw` 签名脚本。签名机需要配置仓库变量
 `WINDOWS_SIGN_THUMBPRINT` 和 Secret `IYW_CLAW_SAFENET_PIN`。
+
+本机 runner 位于 `D:\actions-runner-installer`，注册标签为 `iyw-signing`，
+需要 Visual Studio C++ Build Tools、CMake、PowerShell 7 和当前用户证书存储中的正式证书。
+runner 在当前登录用户下运行，以访问硬件签名令牌；网络沿用本机代理。
+签名脚本按固定提交检出，同时包含 JS 模块及 PowerShell 加载的两个 C# 签名实现。
+品牌签名任务串行执行，避免同时访问硬件令牌。
 
 签名 job 会签名独立 EXE，把相同字节写回 ZIP，重新生成 `SHA256SUMS.txt`，并检查
 发布者指纹、RFC 3161 时间戳、ZIP 内外 EXE 一致性和每个摘要。只有该检查通过后，

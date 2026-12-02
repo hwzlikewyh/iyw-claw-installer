@@ -23,7 +23,7 @@ Windows EXE 约 3.62 MiB，macOS 通用 DMG 约 4.56 MiB，Linux DEB 约 2.20–
 
 | 平台 | 构建机 | 产物 | 目标系统 |
 | --- | --- | --- | --- |
-| Windows | windows-2022 | 单 EXE、带许可证 ZIP | Win32 引导入口；按系统识别应用包 |
+| Windows | self-hosted Windows X64，iyw-signing | 单 EXE、带许可证 ZIP | Win32 引导入口；按系统识别应用包 |
 | macOS | macos-15 | Universal `.app` ZIP、DMG | macOS 13.5+，Intel 与 Apple Silicon |
 | Linux x64 | ubuntu-22.04 | DEB、tar.gz | glibc 2.35+，Ubuntu 22.04+ / Debian 12+ |
 | Linux ARM64 | ubuntu-22.04-arm | DEB、tar.gz | 同上，aarch64 |

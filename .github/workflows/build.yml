@@ -36,8 +36,11 @@ jobs:
       fail-fast: false
       matrix:
         brand: ${{ fromJSON(needs.brands.outputs.ids) }}
-    runs-on: windows-2022
+    runs-on: [self-hosted, Windows, X64, iyw-signing]
     timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.0.0
@@ -96,6 +99,7 @@ jobs:
     if: ${{ needs.windows.result == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.sign_windows) || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref_protected)) }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         brand: ${{ fromJSON(needs.brands.outputs.ids) }}
     runs-on: [self-hosted, Windows, X64, iyw-signing]
@@ -130,6 +134,9 @@ jobs:
             src-tauri/scripts/sign-windows-token.mjs
             src-tauri/scripts/sign-windows-token.ps1
             src-tauri/scripts/staged-signature-verification.mjs
+            src-tauri/scripts/native-share-main-identity.mjs
+            src-tauri/scripts/windows-token-signer.cs
+            src-tauri/scripts/windows-package-signer.cs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
