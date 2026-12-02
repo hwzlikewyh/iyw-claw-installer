@@ -14,6 +14,8 @@ BEGIN
   BEGIN
    VALUE "FileDescription", IYW_INSTALLER_NAME "\0"
    VALUE "ProductName", IYW_APP_NAME "\0"
+   VALUE "InternalName", IYW_INSTALLER_NAME "\0"
+   VALUE "ProductVersion", IYW_INSTALLER_VERSION "\0"
     VALUE "CompanyName", "厦门市虹约产品设计有限公司\0"
     VALUE "OriginalFilename", IYW_INSTALLER_NAME ".exe\0"
    VALUE "FileVersion", IYW_INSTALLER_VERSION "\0"
