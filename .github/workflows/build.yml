@@ -86,6 +86,7 @@ jobs:
             throw 'Missing signing input ID or artifact SHA-256'
           }
           @(
+            "签名成功后可在[本次运行的 Artifacts]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID#artifacts) 下载 windows-universal-$env:IYW_BRAND_ID。"
             "Windows signing input [$env:ARTIFACT_ID]($env:ARTIFACT_URL)"
             "Commit $env:GITHUB_SHA"
             "Run $env:GITHUB_RUN_ID, attempt $env:GITHUB_RUN_ATTEMPT"
@@ -161,12 +162,19 @@ jobs:
       - name: Verify final Windows package
         shell: pwsh
         run: ./scripts/verify-windows-package.ps1 -PackageRoot $env:IYW_PACKAGE_DIR -ArtifactPrefix $env:IYW_ARTIFACT_PREFIX -ExpectedThumbprint $env:IYW_CLAW_SIGN_THUMBPRINT
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - id: signed_package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-universal-${{ matrix.brand }}
           path: ${{ env.IYW_PACKAGE_DIR }}/*
           if-no-files-found: error
           compression-level: 0
+      - name: Link signed Windows installer
+        shell: pwsh
+        env:
+          ARTIFACT_URL: ${{ steps.signed_package.outputs.artifact-url }}
+        run: |
+          "下载已签名的 [windows-universal-$env:IYW_BRAND_ID]($env:ARTIFACT_URL)，解压后运行 $env:IYW_ARTIFACT_PREFIX-windows.exe。" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
   macos:
     needs: brands
     strategy:

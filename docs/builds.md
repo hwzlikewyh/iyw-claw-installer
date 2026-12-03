@@ -3,6 +3,7 @@
 源码仓库：https://github.com/hwzlikewyh/iyw-claw-installer（私有）。
 构建入口：GitHub Actions → Build installers → Run workflow。
 推送 main 分支中的源码、资源或构建脚本变更也会启动构建。
+渠道成品在对应构建记录的 **Summary → Artifacts** 下载。系统和品牌对应的产物名称见[下载渠道安装包](../README.md#下载渠道安装包)。
 
 2026-11-12，Windows PowerShell 前置组件修复已推送 main，三端 GitHub Actions 原生构建全部通过：
 [Actions 43198131723](https://github.com/hwzlikewyh/iyw-claw-installer/actions/runs/43198131723)，
@@ -28,7 +29,7 @@ Windows EXE 约 3.62 MiB，macOS 通用 DMG 约 4.56 MiB，Linux DEB 约 2.20–
 | Linux x64 | ubuntu-22.04 | DEB、tar.gz | glibc 2.35+，Ubuntu 22.04+ / Debian 12+ |
 | Linux ARM64 | ubuntu-22.04-arm | DEB、tar.gz | 同上，aarch64 |
 
-向导版本为 0.1.0；它安装的应用版本由 Fusion stable 通道实时决定，两者版本独立。
+向导版本取自 `CMakeLists.txt` 的项目版本。默认安装的 PC 版本由 Fusion stable 通道决定，手动构建时可用 `candidate_release_id` 指定 PC 测试发布。向导与 PC 的版本号独立。
 Windows 的单 EXE 和 ZIP 包含相同程序，ZIP 额外附带依赖许可证。
 macOS 包静态链接 wxWidgets、sodium 和 archive，其余库来自系统，不需要安装 Homebrew。
 Linux 的 DEB 声明 GTK、curl、archive、sodium 和 WebKitGTK 4.1 运行依赖。
@@ -77,7 +78,7 @@ Linux 使用 ldd 检查没有缺失动态库，并生成声明依赖的 DEB。
 
 Windows 基础构建先产出只用于签名机交接的短期候选。签名 job 在 `iyw-signing` runner
 上完成正式 Authenticode 签名、RFC 3161 时间戳、ZIP 内外 EXE 同步和摘要更新，验证通过后
-才上传 `windows-universal` 最终产物。v0.1.0 的 Windows 发布下载文件已按同样规则完成签名。
+才上传 `windows-universal-<brandId>` 最终产物。v0.1.0 的 Windows 发布下载文件已按同样规则完成签名。
 macOS 发布下载文件已另外完成 Developer ID 签名、安全时间戳和签名后启动检查，尚无 Apple 公证；
 Gatekeeper 仍会将互联网下载的文件视为未经公证的应用。当前包应作为候选体验版。
 签名步骤和输入要求见 [签名说明](signing.md)。

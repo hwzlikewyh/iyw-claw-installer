@@ -11,7 +11,7 @@ python scripts/prepare-brand.py --config brands/yun/brand.json --version 0.1.374
 python scripts/build-candidate.py --kind installer --repository . --brand-directory .cache/yun -- <现有平台构建命令>
 ```
 
-管理台「安装引导版本 → 渠道配置」可导入配置、选择应用名称和 PNG、导出包含 Logo 的 `brand.json`。将文件放到 `brands/<brandId>/brand.json`，CI 从该目录发现渠道，在三个平台分别打向导包。也可用上述命令读取本地配置与独立 PNG。生成图标需要 Pillow。
+在管理台「安装引导版本 → 品牌管理」设置应用名称和 PNG Logo，点击「导出配置」取得包含 Logo 的 `brand.json`。将文件放到 `brands/<brandId>/brand.json`，CI 从该目录发现渠道，在三个平台分别打向导包。也可用上述命令读取本地配置与独立 PNG。生成图标需要 Pillow。
 
 CI 的 `candidate_release_id` 可绑定同一个已登记的公共 PC 测试发布。向导检查已验证主程序中的 `IYW_BRAND_TARGETING_V1` 能力标记，确认它支持品牌配置和按品牌查询更新。Windows 渠道安装使用同一公共发布的 `app_payload_zip`。
 
@@ -32,7 +32,7 @@ PC 候选使用最终 SemVer，GitHub Release 保持 draft/prerelease，测试�
 
 PC 使用现有 stable 查询按同一发布 ID 确认晋级。`promotionChannel` 可设为 `stable` 或 `beta`；用户手动选择的更新通道优先。
 
-CI 为原助理和云助理分别构建 Windows、macOS universal、Linux x64/arm64 向导。Windows 候选输入交给 PC 仓库的签名机，macOS 使用现有 Developer ID 证书。未提供 Apple 公证凭据时，只声明签名完成。
+CI 为原助理和云助理分别构建 Windows、macOS universal、Linux x64/arm64 向导。手动运行时默认勾选 `sign_windows`，由安装向导仓库的 `iyw-signing` runner 验签并上传各品牌的 Windows 成品。macOS 使用 Developer ID 签名，公证状态见包内报告。各品牌的下载名称见[下载渠道安装包](../README.md#下载渠道安装包)。
 
 ## 验证边界
 

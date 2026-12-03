@@ -1,8 +1,21 @@
-# 原助理安装向导
+# 原助理与云助理安装向导
 
-C++17 + wxWidgets 3.2 原生安装入口。Windows 对外一个 `原助理安装向导.exe`，
-入口采用 32 位构建，可在 32/64 位 Windows 启动，并按原生系统与架构选择 Fusion 制品。
-产品名称统一为“原助理”。
+C++17 + wxWidgets 3.2 原生安装向导。原助理（`iyw`）和云助理（`yun`）分别使用自己的名称和 Logo，共用 `iyw-claw` PC 包。Windows 向导采用 32 位入口，按目标系统和架构选择 Fusion 制品。
+
+## 下载渠道安装包
+
+打开 [Build installers](https://github.com/hwzlikewyh/iyw-claw-installer/actions/workflows/build.yml)，选择对应的构建记录，在 **Summary → Artifacts** 按系统和品牌下载。
+
+| 系统 | 原助理 | 云助理 |
+| --- | --- | --- |
+| Windows | `windows-universal-iyw` | `windows-universal-yun` |
+| macOS（Intel / Apple Silicon） | `macos-universal-iyw` | `macos-universal-yun` |
+| Linux x64 | `linux-x86_64-iyw` | `linux-x86_64-yun` |
+| Linux ARM64 | `linux-aarch64-iyw` | `linux-aarch64-yun` |
+
+Windows 的 `windows-signing-input-<brandId>` 供签名任务使用。对应品牌的 **Sign Windows installer** 成功后即可下载表中的成品。解压云助理的下载文件后可直接运行 `yun-Setup-windows.exe`，也可从随附的 `yun-Setup-windows.zip` 解压运行 `云助理安装向导.exe`。Releases 页只列出已添加到对应发布版本的附件。
+
+## 版本记录
 
 Windows 交互式安装在请求管理员权限前验证向导签名和发布者。校验失败会停止安装。直接安装遇到应用包占用时自动重试；使用其他管理员账户授权时，默认安装位置属于该账户。
 
@@ -41,7 +54,7 @@ Windows 更新后提示“无法打开此应用”的本机根因、修复记录
 0.2.8 接通 Win7 x64/x86 的统一更新交接，保留旧 NSIS 更新兼容；
 微软前置组件和应用包准备完成后才通知旧应用退出。详见 [Win7 统一入口](docs/win7-unified-entry.md)。
 
-Windows 独立签名安装包为 [0.2.22 原助理安装包](https://github.com/hwzlikewyh/iyw-claw-installer/releases/tag/v0.2.22)。
+原助理历史 Windows 签名包见 [v0.2.22 下载页](https://github.com/hwzlikewyh/iyw-claw-installer/releases/tag/v0.2.22)。
 向导在线下载 Fusion 当前稳定版；有直接载荷时直接部署，历史版本沿用 NSIS 兼容路径。
 2026-11-16 回读线上稳定版为 0.1.333，0.1.340 已撤回；本轮保持该状态。
 详细范围和验收见 [安装兼容修复](docs/optional-browser-hotfix.md)。
@@ -52,7 +65,7 @@ Windows 独立签名安装包为 [0.2.22 原助理安装包](https://github.com/
 
 ## 使用
 
-运行 `dist/原助理安装向导.exe` → 开始安装 → 确认位置 → 下载并安装 → 启动原助理。
+运行对应品牌的 Windows 安装向导 → 开始安装 → 确认位置 → 下载并安装 → 启动该品牌的助理。
 这是接入正式分发的程序，确认安装会实际部署或更新应用。
 每次重新查询 Fusion stable 通道，允许升级、同版本复用和回退；不阻止高版本回退到后台稳定版。
 相同版本且签名有效的主程序会跳过下载与重新安装。
@@ -125,6 +138,6 @@ Linux 检查 glibc 2.35+、GTK 3、WebKitGTK 4.1；从签名 AppImage 解包运�
 v0.1.0 的 Windows 下载文件已完成正式 Authenticode 签名和 DigiCert 时间戳验证。
 macOS 应用和 DMG 已完成 Developer ID 签名及安全时间戳验证，Apple 公证尚未完成。
 Windows 新程序仍可能因 SmartScreen 下载信誉不足而提示确认，正式签名不保证立即免提示。
-Windows 构建先生成短期签名输入包，再由 `iyw-signing` 自托管签名机完成正式签名、时间戳和摘要校验；只有校验通过的 `windows-universal` 才作为最终产物上传。
+Windows 构建先生成短期签名输入包，再由 `iyw-signing` 自托管签名机完成正式签名、时间戳和摘要校验。校验通过后上传 `windows-universal-<brandId>`。
 当前提供构建候选；依赖许可证随打包目录附带。
 签名流程与验证记录见 [签名说明](docs/signing.md)。
