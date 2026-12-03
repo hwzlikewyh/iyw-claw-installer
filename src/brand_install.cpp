@@ -77,6 +77,7 @@ void SaveBrandConfiguration(FileWork& work) {
     if(Brand().preserve)return;
     const auto value=nlohmann::json{
         {"schemaVersion",1},{"brandId",setup::Brand().id},{"displayName",setup::Brand().name},
+        {"companyName",IYW_BRAND_COMPANY},
         {"productKey","iyw-claw"},{"identifier",setup::Brand().identifier},{"urlScheme",setup::Brand().scheme},
         {"logoFile","branding/" IYW_RUNTIME_LOGO_NAME},{"iconFile","branding/" IYW_RUNTIME_ICON_NAME},
         {"releaseId",setup::Brand().releaseId},{"promotionChannel",IYW_PROMOTION_CHANNEL}};

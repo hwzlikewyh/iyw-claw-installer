@@ -3,6 +3,7 @@
 #include "brand.generated.h"
 #else
 #define IYW_APP_NAME "原助理"
+#define IYW_BRAND_COMPANY "爱原物"
 #define IYW_APP_NAME_W L"原助理"
 #define IYW_INSTALLER_NAME "原助理安装向导"
 #define IYW_RELEASE_ID ""

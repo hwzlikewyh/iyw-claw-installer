@@ -78,6 +78,9 @@ def validate(brand, logo):
     if brand.get("promotionChannel", "stable") not in ("stable", "beta"):
         raise ValueError("晋级后的通道无效")
     name = brand["displayName"]
+    company = brand.setdefault("companyName", "爱原物" if brand_id == "iyw" else "")
+    if not isinstance(company, str) or company != company.strip() or len(company) > 128 or any(not ch.isprintable() for ch in company):
+        raise ValueError("公司名称须为最多 128 个字符的单行文本")
     if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > 64 or re.search(r'[\x00-\x1f<>:"/\\|?*;]', name) or name.endswith(".") or name in (".", "..") or re.match(r"^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", name, re.I):
         raise ValueError("应用名称包含无效字符")
     if brand["releaseId"] and not re.fullmatch(r"[1-9][0-9]{0,18}", brand["releaseId"]):
@@ -113,6 +116,7 @@ def write_environment(brand, output):
     values = {
         "IYW_BRAND_ID": brand["brandId"],
         "IYW_BRAND_NAME": brand["displayName"], "IYW_BRAND_PRODUCT": brand["productKey"],
+        "IYW_BRAND_COMPANY": brand["companyName"],
         "IYW_BRAND_IDENTIFIER": brand["identifier"], "IYW_BRAND_SCHEME": brand["urlScheme"],
         "IYW_RELEASE_ID": brand["releaseId"],
         "IYW_PROMOTION_CHANNEL": brand.get("promotionChannel", "stable"),
