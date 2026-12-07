@@ -51,7 +51,7 @@ std::vector<Process> FindProcesses(const fs::path& root) {
         const bool owned=UnderApp(std::wstring(path,size),root);
         if(!owned&&!UnderRuntime(std::wstring(path,size)))continue;
         if(!SameUser(process.get())) {
-            if(owned)throw std::runtime_error("其他用户正在运行此目录中的原助理，请先退出。");
+            if(owned)throw std::runtime_error("其他用户正在运行此目录中的应用，请先退出。");
             continue;
         }
         FILETIME created{},exit{},kernel{},user{};
@@ -84,8 +84,8 @@ void StopInstalledProcesses(const fs::path& root) {
         const auto now=GetTickCount64();const auto timeout=now<deadline?static_cast<DWORD>(deadline-now):0;
         const auto wait=WaitForSingleObject(process.handle.get(),timeout);
         if(wait==WAIT_TIMEOUT)
-            throw std::runtime_error("原助理仍在运行。请保存任务并从原助理菜单退出，然后重试。");
-        if(wait!=WAIT_OBJECT_0)throw std::runtime_error("无法确认原助理的退出状态，请重试。");
+            throw std::runtime_error("应用仍在运行。请保存任务并从应用菜单退出，然后重试。");
+        if(wait!=WAIT_OBJECT_0)throw std::runtime_error("无法确认应用的退出状态，请重试。");
     }
     // 退出过程中重新启动的 app 子进程不能被当成已经停止。
     for(const auto& process:FindProcesses(root))if(process.selected)
@@ -97,7 +97,7 @@ Handle UpdateParent(const UpdateRequest& request) {
     if(!parent||!SameUser(parent.get()))throw std::runtime_error("更新调用方身份无效。");
     wchar_t path[32768]{};DWORD size=32768;
     if(!QueryFullProcessImageNameW(parent.get(),0,path,&size)||!UnderApp(std::wstring(path,size),request.destination)||
-       fs::path(path).filename()!=L"iyw-claw.exe")throw std::runtime_error("更新调用方不是当前安装的原助理。");
+       fs::path(path).filename()!=L"iyw-claw.exe")throw std::runtime_error("更新调用方不是当前安装的应用。");
     VerifySignature(fs::path(path));RequirePlainPath(request.readyFile);
     if(request.readyFile.empty()||!request.readyFile.is_absolute())throw std::runtime_error("更新握手路径无效。");
     return parent;
@@ -118,7 +118,7 @@ void AwaitUpdateParent(const UpdateRequest& request) {
     WriteDurableJSON(request.readyFile,{{"pid",GetCurrentProcessId()},{"protocol",2}});
     const auto wait = WaitForSingleObject(parent.get(), AppExitTimeoutMs);
     if (wait == WAIT_OBJECT_0) return;
-    if (wait != WAIT_TIMEOUT) throw std::runtime_error("无法确认旧原助理的退出状态。");
-    throw std::runtime_error("等待原助理退出超时，更新未开始。请保存任务并从原助理菜单退出，然后重试。");
+    if (wait != WAIT_TIMEOUT) throw std::runtime_error("无法确认旧版本的退出状态。");
+    throw std::runtime_error("等待应用退出超时，更新未开始。请保存任务并从应用菜单退出，然后重试。");
 }
 }

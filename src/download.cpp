@@ -67,7 +67,9 @@ void Parallel(const Release& release,FileWork& work){
 }
 void DownloadPackage(const Release& release,FileWork& work){
     BeginStage(work,Phase::Downloading);work.progress.phaseTotal=release.size;
-    work.progress.detail="正在下载原助理 "+release.version+" 稳定版";
+    const std::string package = Brand().name + " " + release.version +
+        (release.channel == "beta" ? " 测试版" : " 稳定版");
+    work.progress.detail = "正在下载" + package;
     std::uint64_t probeBytes=0;
     bool completed=false;
     try{
@@ -84,7 +86,7 @@ void DownloadPackage(const Release& release,FileWork& work){
     }
     if(!completed){
         work.progress.phaseDone=0;
-        work.progress.detail="正在顺序下载安装包";work.job.Publish(work.progress);
+        work.progress.detail = "正在顺序下载" + package;work.job.Publish(work.progress);
         Sequential(release,work);
     }
     fs::rename(work.staging/"setup.part",work.staging/"setup.exe");

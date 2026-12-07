@@ -35,7 +35,7 @@ void CheckSignature(const Release& release,const std::array<unsigned char,64>& d
 void VerifyDownload(const Release& release,FileWork& work){
     BeginStage(work,Phase::Verifying);
     if(sodium_init()<0)throw std::runtime_error("无法初始化签名校验。");
-    work.progress.phaseTotal=release.size;work.progress.detail="校验 SHA-256 与原助理发布签名";
+    work.progress.phaseTotal=release.size;work.progress.detail="校验 SHA-256 与应用发布签名";
     std::ifstream file(work.staging/"setup.exe",std::ios::binary);if(!file)throw std::runtime_error("无法读取安装包。");
     crypto_hash_sha256_state sha;crypto_hash_sha256_init(&sha);
     crypto_generichash_state blake;crypto_generichash_init(&blake,nullptr,0,64);
@@ -47,7 +47,7 @@ void VerifyDownload(const Release& release,FileWork& work){
     unsigned char hash[32];crypto_hash_sha256_final(&sha,hash);char hex[65];sodium_bin2hex(hex,sizeof(hex),hash,sizeof(hash));
     if(!file.eof()||work.progress.phaseDone!=release.size||hex!=release.sha256)throw std::runtime_error("安装包 SHA-256 不匹配。");
     std::array<unsigned char,64> digest{};crypto_generichash_final(&blake,digest.data(),digest.size());
-    CheckSignature(release,digest);work.progress.events.push_back("SHA-256 与原助理发布签名均通过。");
+    CheckSignature(release,digest);work.progress.events.push_back("SHA-256 与应用发布签名均通过。");
 }
 std::string HashFile(const fs::path& path){
     if(sodium_init()<0)throw std::runtime_error("无法初始化摘要计算。");

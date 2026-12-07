@@ -95,7 +95,7 @@ void LaunchInstalled(const Snapshot& state,bool restoreSession){
     std::vector<std::string> words{state.executable.string()};
 #endif
     std::vector<char*> args;for(auto& word:words)args.push_back(word.data());args.push_back(nullptr);
-    pid_t child=0;if(posix_spawn(&child,words[0].c_str(),nullptr,nullptr,args.data(),environ))throw std::runtime_error("无法启动原助理。");
+    pid_t child=0;if(posix_spawn(&child,words[0].c_str(),nullptr,nullptr,args.data(),environ))throw std::runtime_error("无法启动" + Brand().name + "。");
     std::thread([child]{int code;while(waitpid(child,&code,0)<0&&errno==EINTR){}}).detach();
 }
 }

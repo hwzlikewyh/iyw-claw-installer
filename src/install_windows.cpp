@@ -141,7 +141,7 @@ void VerifyInstalled(const Release& release, FileWork& work) {
         work.progress.events.push_back(std::string("统一更新入口安装失败，仍可使用原更新方式：") + error.what());
     }
     work.progress.executable = executable;
-    work.progress.detail = "原助理 " + release.version + " 已安装，点击下方按钮启动。";
+    work.progress.detail = Brand().name + " " + release.version + " 已安装，点击下方按钮启动。";
 }
 }
 #endif

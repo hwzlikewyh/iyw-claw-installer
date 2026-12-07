@@ -83,7 +83,7 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
 #ifdef _WIN32
     const auto installedVersion = ExistingInstallVersion(work.progress.destination);
     if (!installedVersion.empty())
-        work.progress.events.push_back("检测到已安装原助理 " + installedVersion + "；沿用原安装位置。");
+        work.progress.events.push_back("检测到已安装" + Brand().name + " " + installedVersion + "；沿用原安装位置。");
 #endif
     const auto platform = CurrentPlatform();
     CheckSystem(work); CheckEnvironment(work);

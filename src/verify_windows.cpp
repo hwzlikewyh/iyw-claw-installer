@@ -93,7 +93,7 @@ void VerifyPublisher(const fs::path& path, const wchar_t* publisher,
 }
 }
 void VerifySignature(const fs::path& path) {
-    VerifyPublisher(path, L"厦门市虹约产品设计有限公司", "安装包签名发布者与原助理不匹配。");
+    VerifyPublisher(path, L"厦门市虹约产品设计有限公司", "安装包的签名发布者与预期不匹配。");
 }
 void VerifyMicrosoftSignature(const fs::path& path) {
     VerifyPublisher(path, L"Microsoft Corporation", "系统组件签名发布者不是 Microsoft。");
@@ -107,7 +107,7 @@ void VerifyDownload(const Release& release, FileWork& work) {
     CheckCancel(work.job);
     if(release.packageKind==PayloadKind){VerifyPayload(release,work);return;}
     VerifySignature(work.staging / "setup.exe");
-    work.progress.events.push_back("SHA-256 与原助理发布者数字签名均通过。");
+    work.progress.events.push_back("SHA-256 与发布者数字签名均通过。");
 }
 }
 #endif

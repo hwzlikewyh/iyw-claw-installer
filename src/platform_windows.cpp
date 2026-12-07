@@ -118,7 +118,7 @@ bool ReuseApplication(const Release& release,FileWork& work){
         work.retainedFiles.emplace_back(appLock.release(),HandleClose{});
         work.retainedFiles.emplace_back(helperLock.release(),HandleClose{});
     }catch(const std::exception&){return false;}
-    work.progress.events.push_back("主程序版本与签名匹配，复用现有原助理，跳过下载与重装。");
+    work.progress.events.push_back("主程序版本与签名匹配，复用已安装的应用，跳过下载与重装。");
     work.progress.detail="检测到相同稳定版，正在复用主程序";work.job.Publish(work.progress);return true;
 }
 void CheckSystem(FileWork& work){
@@ -245,13 +245,13 @@ void StartDesktopApp(const fs::path& executable, bool restoreSession) {
     if (restoreSession) command += L" --restore-installer-session";
     const BOOL started = CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
         nullptr, directory.c_str(), &start, &process);
-    if (!started) throw std::runtime_error("启动原助理失败。系统错误：" + std::to_string(GetLastError()));
+    if (!started) throw std::runtime_error("启动" + Brand().name + "失败。系统错误：" + std::to_string(GetLastError()));
     CloseHandle(process.hThread); CloseHandle(process.hProcess);
 }
 }
 void LaunchInstalled(const Snapshot& state, bool restoreSession) {
     if (state.phase != Phase::Complete || state.executable.empty() || !fs::is_regular_file(state.executable))
-        throw std::runtime_error("安装尚未完成，无法启动原助理。");
+        throw std::runtime_error("安装尚未完成，无法启动" + Brand().name + "。");
     StartDesktopApp(state.executable, restoreSession);
 }
 void LaunchExistingForUpdate(const fs::path& root) {

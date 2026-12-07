@@ -120,7 +120,7 @@ void PrepareEnvironment(const Release& release,FileWork& work,bool preparedByIns
         if (preparedByInstaller) {
             const auto requiredMissing=RequiredMissing(missing);
             if(requiredMissing.empty()&&Compatible(Inventory(),release)) {
-                if(!missing.empty())work.progress.events.push_back("可选浏览器组件暂未就绪，原助理仍可使用；需要浏览器能力时可在应用内修复。");
+                if(!missing.empty())work.progress.events.push_back("可选浏览器组件暂未就绪，应用仍可使用；需要浏览器能力时可在应用内修复。");
                 return;
             }
             std::string names;
@@ -142,7 +142,7 @@ void PrepareEnvironment(const Release& release,FileWork& work,bool preparedByIns
             throw std::runtime_error("环境组件修复失败，退出码："+std::to_string(code)+"，日志："+work.progress.logPath.u8string());
         if(!requiredRemaining.empty()){
             std::string names;for(const auto& item:requiredRemaining){if(!names.empty())names+=", ";names+=item;}
-            throw std::runtime_error("预置组件仍有缺项或版本不符："+names+"。已停止启动原助理。");
+            throw std::runtime_error("预置组件仍有缺项或版本不符："+names+"。已停止启动应用。");
         }
         if(!Compatible(Inventory(),release))throw std::runtime_error("运行环境基础组件仍未完整就绪，已停止启动应用。");
         if(!remaining.empty()||code!=0) {

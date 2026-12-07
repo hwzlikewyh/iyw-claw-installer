@@ -69,7 +69,7 @@ void RecoverLegacyInstall(FileWork& work) {
         }
     }
     fs::remove(marker);
-    work.progress.events.push_back(hasBackup ? "已从旧安装备份恢复原助理。" : "已清理旧安装事务标记。");
+    work.progress.events.push_back(hasBackup ? "已从旧安装备份恢复应用。" : "已清理旧安装事务标记。");
 }
 void ValidateCommitted(FileWork& work) {
     const auto app=work.progress.destination/"app";
@@ -80,7 +80,7 @@ void ValidateCommitted(FileWork& work) {
     for(const auto& id:missing)if(!IsOptionalPreset(id))requiredMissing.push_back(id);
     if(!requiredMissing.empty())
         throw std::runtime_error("环境提交后仍有预置组件缺失，已保留备份与恢复记录。");
-    if(!missing.empty())work.progress.events.push_back("原助理及基础环境已就绪；可选浏览器能力暂不可用，可在应用内修复。");
+    if(!missing.empty())work.progress.events.push_back("应用及基础环境已就绪；可选浏览器能力暂不可用，可在应用内修复。");
 }
 bool EnvironmentWasCommitted(FileWork& work) {
     if(work.environmentTransaction.empty())return false;

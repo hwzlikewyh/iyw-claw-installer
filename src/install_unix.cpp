@@ -22,7 +22,7 @@ void RequireNotRunning(FileWork& work){
     const fs::path pgrep="/usr/bin/pgrep";
     if(!fs::exists(pgrep))throw std::runtime_error("缺少 pgrep，无法确认旧应用是否已经退出。");
     const auto status=RunCommand({pgrep,{"-f","^"+escaped+"( |$)"},work.staging/"running-check.log",10});
-    if(status==0)throw std::runtime_error("请先退出正在运行的原助理，再开始安装。");
+    if(status==0)throw std::runtime_error("请先退出正在运行的" + Brand().name + "，再开始安装。");
     if(status!=1)throw std::runtime_error("无法确认旧应用进程状态。");
 }
 void SwapApp(const fs::path& source,FileWork& work){
@@ -91,7 +91,7 @@ void VerifyInstalled(const Release& release,FileWork& work){
     if(!fs::is_regular_file(executable)||!fs::is_regular_file(EnvironmentHelper(work.progress.destination)))
         throw std::runtime_error("安装后的应用文件不完整。");
     VerifyMacBundle(AppDirectory(work.progress.destination),release,work.staging/"installed-check.log");
-    work.progress.executable=executable;work.progress.detail="原助理 "+release.version+" 已就绪。";
+    work.progress.executable=executable;work.progress.detail=Brand().name+" "+release.version+" 已就绪。";
 }
 bool ReuseApplication(const Release& release,FileWork& work){
 #ifdef __APPLE__

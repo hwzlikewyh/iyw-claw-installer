@@ -36,7 +36,7 @@ bool SkipOptional(Queue& queue,const PresetComponent& component,const std::excep
     if(!IsOptionalPreset(component.id)||queue.work.job.IsCancelled()||queue.failed.load())return false;
     std::lock_guard<std::mutex> guard(queue.mutex);
     queue.skipped.insert(component.id);
-    queue.work.progress.events.push_back("可选浏览器组件 "+component.id+" 预下载未完成，将继续安装原助理："+error.what());
+    queue.work.progress.events.push_back("可选浏览器组件 "+component.id+" 预下载未完成，将继续安装主程序："+error.what());
     queue.work.job.Publish(queue.work.progress);
     return true;
 }
