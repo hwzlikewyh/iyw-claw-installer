@@ -3,10 +3,14 @@
 #include "command.h"
 #include <shlobj.h>
 #include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 namespace setup {
 namespace {
 constexpr auto StandaloneName = L"MicrosoftEdgeWebView2RuntimeInstallerX64.exe";
+// 离线包来自向导旁边的可写目录，锁定发布时验证过的微软原件。
+constexpr auto OfflineSha256 = "e5b687c6ac28691e4d367f2f697e702f387cac7d41c3eacb28a81af1661ad81b";
 constexpr std::uint64_t MaxStandaloneBytes = 512 * MiB;
 constexpr auto RegistrationTimeout = std::chrono::seconds(8);
 bool SupportsStandalone(const OSVERSIONINFOEXW& os,DWORD edition,const std::string& arch) {
@@ -62,8 +66,10 @@ bool InstallWebView(const fs::path& installer, const fs::path& log, FileWork& wo
     auto lock=OpenLocked(installer);
     VerifyMicrosoftSignature(installer);
     const auto code=RunCommand({installer,{"/silent","/install"},log,0,work.staging},[&]{Advance(work,0);});
-    const auto result=std::to_string(static_cast<DWORD>(code));
-    work.progress.events.push_back("WebView2 安装器退出码 "+result+"，日志 "+log.filename().u8string());
+    std::ostringstream result;
+    result << static_cast<DWORD>(code) << " (0x" << std::uppercase << std::hex
+           << std::setfill('0') << std::setw(8) << static_cast<DWORD>(code) << ")";
+    work.progress.events.push_back("WebView2 安装器退出码 "+result.str()+"，日志 "+log.filename().u8string());
     // Edge Update 可能在子进程退出后才完成注册，成功回执要以运行库可见为准。
     const auto deadline=std::chrono::steady_clock::now()+RegistrationTimeout;
     do {
@@ -94,6 +100,28 @@ bool TryBootstrapper(FileWork& work) {
         return false;
     }
 }
+bool TryOffline(FileWork& work) {
+    const auto source = CurrentInstaller().parent_path() / StandaloneName;
+    std::error_code ec;
+    if (!fs::is_regular_file(source, ec)) return false;
+    CheckCancel(work.job);
+    ShowWebViewStep(work, "正在校验并安装向导附带的 WebView2 离线包");
+    const auto copy = work.staging / L"webview2-offline.exe";
+    try {
+        auto sourceLock = OpenLocked(source);
+        if (fs::file_size(source) > MaxStandaloneBytes)
+            throw std::runtime_error("离线包超出大小限制。");
+        fs::copy_file(source, copy);
+        auto copyLock = OpenLocked(copy);
+        if (HashFile(copy) != OfflineSha256)
+            throw std::runtime_error("离线包与此版本向导的 SHA-256 不匹配。");
+        CheckCancel(work.job);
+        return InstallWebView(copy, work.staging / "webview2-offline.log", work);
+    } catch (const std::exception& error) {
+        work.progress.events.push_back(std::string("WebView2 离线补装失败：")+error.what());
+        return false;
+    }
+}
 bool TryStandalone(FileWork& work) {
     ShowWebViewStep(work,"正在从微软下载 WebView2 独立安装包");
     const auto path=work.staging/StandaloneName;
@@ -113,12 +141,19 @@ void EnsureWebView(FileWork& work) {
     if(WebViewInstalled()){work.progress.checks.push_back("WebView2：已安装，跳过补装。");return;}
     const bool standalone=SupportsStandalone(NativeWindowsVersion(),WindowsProductEdition(),CurrentPlatform().arch) &&
         IsProcessorFeaturePresent(PF_SSE3_INSTRUCTIONS_AVAILABLE);
-    bool installed=TryBootstrapper(work);
+    bool installed=standalone && TryOffline(work);
+    if(!installed) {
+        CheckCancel(work.job);
+        installed=TryBootstrapper(work);
+    }
     if(!installed) {
         CheckCancel(work.job);
         if(standalone)installed=TryStandalone(work);
     }
-    if(!installed)throw std::runtime_error("当前系统未能安装可用的 WebView2。请查看安装详情中的 Windows 版本和微软安装器退出码。");
+    CheckCancel(work.job);
+    if(!installed)throw std::runtime_error(standalone ?
+        "WebView2 安装失败。请将本版配套的 MicrosoftEdgeWebView2RuntimeInstallerX64.exe 放到安装向导旁重试，或手动安装微软 Evergreen x64 运行库后重试。" :
+        "WebView2 安装失败。请安装适用于本机 Windows 版本和架构的微软运行库后重试。");
     work.progress.checks.push_back("WebView2：已自动补装，当前用户运行库检查通过。");
 }
 }

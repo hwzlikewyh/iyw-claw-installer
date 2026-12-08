@@ -255,6 +255,7 @@ void InstallJob::Run(fs::path root, std::optional<UpdateRequest> request) {
     std::error_code error;
     if (!work.staging.empty() && result.phase == Phase::Complete) fs::remove_all(work.staging, error);
     else if (!work.staging.empty()) {
+        fs::remove(work.staging / "webview2-offline.exe", error);
         fs::remove(work.staging / "setup.part", error); fs::remove(work.staging / "setup.exe", error);
         for(const auto& entry:fs::directory_iterator(work.staging,error)){
             const auto name=entry.path().filename().string();

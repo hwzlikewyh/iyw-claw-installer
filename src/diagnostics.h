@@ -54,7 +54,8 @@ inline std::string Advice(const Snapshot& state) {
 }
 inline std::string Report(const Snapshot& state) {
     std::ostringstream report;
-    report << Brand().name << "安装诊断\n阶段：" << StageName(state.stage)
+    const auto stage = state.detail.find("WebView2 安装失败") == 0 ? "安装 WebView2 运行环境" : StageName(state.stage);
+    report << Brand().name << "安装诊断\n阶段：" << stage
         << "\n应用版本：" << (state.version.empty() ? "尚未取得" : state.version)
         << "\n安装位置：" << state.destination.u8string()
         << "\n用时：" << std::fixed << std::setprecision(2) << state.elapsed << " 秒"

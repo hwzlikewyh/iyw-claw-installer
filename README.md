@@ -30,7 +30,10 @@ Windows 交互式安装在请求管理员权限前验证向导签名和发布者
 0.2.18 恢复小体积向导，WebView2 改为安装时按需获取；主程序包遵从后台下载大小策略。
 
 Windows 向导不内嵌 WebView2 独立运行库，构建产物必须小于 32 MiB，以兼容旧客户端。
-已有可用 WebView2 时直接复用；缺失时先运行应用载荷中的微软在线引导器，由微软选择架构。
+已有可用 WebView2 时直接复用。0.2.27 在支持的 x64 Windows 上优先使用向导同目录的
+`MicrosoftEdgeWebView2RuntimeInstallerX64.exe`。配套离线包的 SHA-256 为
+`e5b687c6ac28691e4d367f2f697e702f387cac7d41c3eacb28a81af1661ad81b`，
+向导核对摘要和 Microsoft Authenticode 签名。其他情况下使用微软在线引导器，由微软选择架构。
 在线补装失败后，仅在支持该运行库的 x64 Windows 上下载微软独立安装包。安装前验证
 Microsoft Authenticode 签名，安装后核对当前用户的注册项和运行库文件。
 主程序包遵循 Fusion 更新响应的 `max_artifact_bytes`，并保留 1 GiB 安全上限；旧后台

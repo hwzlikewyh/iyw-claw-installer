@@ -39,11 +39,13 @@ Address ParseURL(const std::wstring& url, bool webViewDownload) {
         throw std::runtime_error("Fusion 返回了未授权的下载域名。");
     return result;
 }
-Http OpenSession() {
-    Http session(WinHttpOpen(L"YuanAssistant-Installer/0.2", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+Http OpenSession(bool webViewDownload) {
+    const auto proxy = webViewDownload ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
+    Http session(WinHttpOpen(L"YuanAssistant-Installer/0.2", proxy,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) NetworkError("无法创建网络会话");
-    WinHttpSetTimeouts(session.get(), 10000, 15000, 15000, 20000);
+    constexpr int RuntimeReceiveTimeoutMs = 120000;
+    WinHttpSetTimeouts(session.get(), 10000, 15000, 15000, webViewDownload ? RuntimeReceiveTimeoutMs : 20000);
     const auto platform=CurrentPlatform();
     if(platform.target=="windows7"){
         DWORD protocols=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
@@ -89,7 +91,7 @@ void ReadBody(void* request, const Receive& receive, InstallJob& job) {
 }
 bool TransferHttps(const std::string& url, const Receive& receive, InstallJob& job,
     const std::pair<std::uint64_t,std::uint64_t>* range,const std::string* body=nullptr, bool webViewDownload=false) {
-    auto session = OpenSession();
+    auto session = OpenSession(webViewDownload);
     auto current = Wide(url);
     constexpr unsigned RedirectLimit = 5;
     for (unsigned attempt = 0; attempt <= RedirectLimit; ++attempt) {
