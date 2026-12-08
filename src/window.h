@@ -1,6 +1,7 @@
 #pragma once
 #include "controls.h"
 #include "installer.h"
+#include "update_progress.h"
 #include <wx/frame.h>
 #include <wx/panel.h>
 #include <wx/textctrl.h>
@@ -26,6 +27,17 @@ private:
     void PaintConfigure(wxGraphicsContext& graphics);
     void PaintProgress(wxGraphicsContext& graphics);
     void PaintStageList(wxGraphicsContext& graphics);
+    static constexpr int UpdateWidth = 448;
+    static constexpr int UpdateHeight = 132;
+    void ShapeUpdateWindow();
+#ifdef _WIN32
+    wxSize updateShapeSize_;
+    int updateShapeDiameter_ = 0;
+#endif
+    void PaintCompactUpdate(wxGraphicsContext& graphics);
+    void LayoutUpdateControls();
+    void UpdateCompactControls();
+    bool AwaitUpdateCompletion();
     void PaintResult(wxGraphicsContext& graphics);
     void PaintMark(wxGraphicsContext& graphics);
     void PaintArtwork(wxGraphicsContext& graphics);
@@ -101,6 +113,8 @@ private:
     double pointerX_ = 0;
     double pointerY_ = 0;
     double visibleProgress_ = 0;
+    setup::UpdateProgress updateProgress_;
+    std::optional<std::chrono::steady_clock::time_point> updateCompletedAt_;
     double transition_ = 1;
     bool animationsEnabled_ = true;
     std::optional<setup::UpdateRequest> updateRequest_;

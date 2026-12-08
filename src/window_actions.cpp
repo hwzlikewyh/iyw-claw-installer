@@ -3,6 +3,9 @@
 #include "diagnostics.h"
 #include "update_retry.h"
 #include "existing_install.h"
+#ifndef _WIN32
+#include "unix_support.h"
+#endif
 #include <wx/clipbrd.h>
 #include <wx/dataobj.h>
 #include <wx/filename.h>
@@ -13,6 +16,14 @@
 
 namespace {
 constexpr int ProgressRefreshMs = 100;
+bool HasInstalledApplication(const setup::fs::path& folder) {
+#ifdef _WIN32
+    return !setup::NormalizeExistingInstallRoot(folder).empty();
+#else
+    std::error_code error;
+    return setup::fs::is_regular_file(setup::AppExecutable(folder), error);
+#endif
+}
 wxString ToText(const std::string& value) { return wxString::FromUTF8(value); }
 }
 void SetupWindow::CheckExistingInstallation() {
@@ -77,7 +88,12 @@ void SetupWindow::StartInstall() {
             inlineMessage_=BrandText(wxS("请选择完整的文件夹路径，例如 D:\\原助理。"));canvas_->Refresh();
             path_->SetFocus(); return;
         }
+        if (!updateMode_ && !updateRequest_ && !resumed_ && HasInstalledApplication(folder)) {
+            updateMode_ = true;
+            SetTitle(wxString::FromUTF8(setup::Brand().name) + wxS(" · 更新"));
+        }
         inlineMessage_.clear();closing_=false;
+        updateProgress_.Reset(updateRequest_ ? updateRequest_->displayStart / 100.0 : 0); updateCompletedAt_.reset();
         started_ = std::chrono::steady_clock::now(); liveSeconds_ = 0; cancelling_ = false;
         tipStartedSeconds_ = motionSeconds_;
         if (updateRequest_) {
@@ -90,12 +106,22 @@ void SetupWindow::StartInstall() {
         WakeMotion();
         timer_.Start(ProgressRefreshMs);
     } catch (const std::exception& error) {
-        inlineMessage_=ToText(error.what());canvas_->Refresh();
+        inlineMessage_=ToText(error.what());
+        if (updateMode_) {
+            snapshot_.phase = setup::Phase::Failed;
+            silentUpdate_ = false;
+            Show(); UpdateControls();
+        }
+        canvas_->Refresh();
     }
 }
 void SetupWindow::OnPrimary() {
     if (Running()) return;
     if (snapshot_.phase == setup::Phase::RestartRequired) { OfferRestart(); return; }
+    if (updateMode_ && snapshot_.phase != setup::Phase::Complete) {
+        if (updateRequest_) updateRequest_ = setup::ManualUpdateRetry(*updateRequest_);
+        silentUpdate_ = false; StartInstall(); return;
+    }
     if (snapshot_.phase == setup::Phase::Complete) {
         try {
             auto launch = snapshot_;
@@ -104,7 +130,7 @@ void SetupWindow::OnPrimary() {
             setup::LaunchInstalled(launch);
             Close();
         }
-        catch (const std::exception& error) { inlineMessage_=ToText(error.what());canvas_->Refresh(); }
+        catch (const std::exception& error) { inlineMessage_=ToText(error.what());UpdateControls();canvas_->Refresh(); }
         return;
     }
     if (snapshot_.phase != setup::Phase::Ready || !configuring_) {
@@ -131,8 +157,10 @@ void SetupWindow::OnSecondary() {
 void SetupWindow::Tick(wxTimerEvent&) {
     const auto before = snapshot_.phase;
     snapshot_ = job_.Read();
+    if (updateMode_) updateProgress_.Observe(snapshot_);
     if (snapshot_.phase != before) UpdateControls();
     liveSeconds_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count();
+    if (AwaitUpdateCompletion()) return;
     if (!Running()) {
         timer_.Stop(); job_.Join(); cancelling_ = false;
         if (snapshot_.phase == setup::Phase::RestartRequired) {

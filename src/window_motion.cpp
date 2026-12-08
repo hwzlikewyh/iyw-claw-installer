@@ -23,19 +23,19 @@ void SetupWindow::StartMotion(){
 #endif
     Bind(wxEVT_ICONIZE,[this](wxIconizeEvent& event){
         if(event.IsIconized())animation_.Stop();
-        else {lastFrame_=lastActivity_=std::chrono::steady_clock::now();if(animationsEnabled_)animation_.Start(FrameMs);canvas_->Refresh();}
+        else {lastFrame_=lastActivity_=std::chrono::steady_clock::now();if(animationsEnabled_||updateMode_)animation_.Start(FrameMs);canvas_->Refresh();}
         event.Skip();
     });
-    if(animationsEnabled_)animation_.Start(FrameMs);
+    if(animationsEnabled_||updateMode_)animation_.Start(FrameMs);
 }
 void SetupWindow::WakeMotion(){
     lastActivity_=std::chrono::steady_clock::now();
-    if(animationsEnabled_&&!animation_.IsRunning()&&!IsIconized()){
+    if((animationsEnabled_||updateMode_)&&!animation_.IsRunning()&&!IsIconized()){
         lastFrame_=lastActivity_;animation_.Start(FrameMs);
     }
 }
 void SetupWindow::BeginTransition(){
-    transitionClock_=std::chrono::steady_clock::now();transition_=animationsEnabled_?0:1;
+    transitionClock_=std::chrono::steady_clock::now();transition_=animationsEnabled_&&!updateMode_?0:1;
     visibleProgress_=0;
     pageDirty_=true;
     WakeMotion();
@@ -58,6 +58,11 @@ void SetupWindow::Animate(wxTimerEvent&){
     }
     const double dt=std::clamp(std::chrono::duration<double>(now-lastFrame_).count(),0.0,MaxFrameStep);
     lastFrame_=now;motionSeconds_+=dt;
+    if (updateMode_) {
+        updateProgress_.Advance(dt);
+        canvas_->Refresh(false);
+        return;
+    }
     UpdatePointer(dt);
     if(transition_<1){
         const double t=std::clamp(std::chrono::duration<double>(now-transitionClock_).count()/TransitionSeconds,0.0,1.0);

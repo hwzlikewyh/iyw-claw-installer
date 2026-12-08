@@ -25,9 +25,14 @@ constexpr int InitialHeight = 640;
 SetupWindow::SetupWindow(std::optional<setup::UpdateRequest> request, std::optional<setup::fs::path> resumeRoot)
     : wxFrame(nullptr, wxID_ANY, BrandText(wxS("原助理 · 安装向导")), wxDefaultPosition, wxDefaultSize,
         wxBORDER_NONE | wxSYSTEM_MENU | wxMINIMIZE_BOX), timer_(this), animation_(this),
-        updateRequest_(std::move(request)), updateMode_(updateRequest_.has_value()),
+        updateRequest_(std::move(request)), updateMode_(updateRequest_ && !updateRequest_->resumedFresh),
         silentUpdate_(updateRequest_ && updateRequest_->silent), resumed_(resumeRoot.has_value()) {
-    SetClientSize(FromDIP(wxSize(InitialWidth, InitialHeight)));
+    SetClientSize(FromDIP(updateMode_ ? wxSize(UpdateWidth, UpdateHeight) : wxSize(InitialWidth, InitialHeight)));
+    if (updateMode_) updateProgress_.Reset(updateRequest_->displayStart / 100.0);
+    if (updateMode_) {
+        SetTitle(wxString::FromUTF8(setup::Brand().name) + wxS(" · 更新"));
+        ShapeUpdateWindow();
+    }
     canvas_ = new wxPanel(this, wxID_ANY, wxDefaultPosition, wxDefaultSize, wxTAB_TRAVERSAL);
     canvas_->SetBackgroundStyle(wxBG_STYLE_PAINT);
     auto* layout = new wxBoxSizer(wxVERTICAL);
@@ -59,6 +64,7 @@ SetupWindow::SetupWindow(std::optional<setup::UpdateRequest> request, std::optio
     BindEvents();
     BindChrome();
     LayoutControls();
+    UpdateControls();
     if (updateRequest_) path_->SetValue(wxString::FromUTF8(updateRequest_->destination.u8string()));
     if (resumeRoot) path_->SetValue(wxString::FromUTF8(resumeRoot->u8string()));
     CheckExistingInstallation();
@@ -108,7 +114,10 @@ void SetupWindow::BindEvents() {
     for(auto* control:motionControls)
         control->Bind(wxEVT_MOTION,[this](wxMouseEvent& event){WakeMotion();event.Skip();});
     canvas_->Bind(wxEVT_PAINT, &SetupWindow::Paint, this);
-    canvas_->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) { LayoutControls(); canvas_->Refresh(); event.Skip(); });
+    canvas_->Bind(wxEVT_SIZE, [this](wxSizeEvent& event) {
+        if (updateMode_) ShapeUpdateWindow();
+        LayoutControls(); canvas_->Refresh(); event.Skip();
+    });
     Bind(wxEVT_TIMER, &SetupWindow::Tick, this, timer_.GetId());
     Bind(wxEVT_TIMER, &SetupWindow::Animate, this, animation_.GetId());
     Bind(wxEVT_CLOSE_WINDOW, &SetupWindow::CloseWindow, this);
@@ -122,6 +131,7 @@ double SetupWindow::Height() const { return canvas_->GetClientSize().y / (FromDI
 bool SetupWindow::Running() const { return setup::StageIndex(snapshot_.phase) >= 0; }
 void SetupWindow::LayoutControls() {
     if (!path_) return;
+    if (updateMode_) { LayoutUpdateControls(); return; }
     const int width = static_cast<int>(Width());
     const bool welcome = snapshot_.phase == setup::Phase::Ready && !configuring_;
     auto place = [this](wxWindow* window, const wxRect& rect) {
@@ -141,6 +151,12 @@ void SetupWindow::LayoutControls() {
 }
 void SetupWindow::Paint(wxPaintEvent&) {
     wxAutoBufferedPaintDC dc(canvas_);
+    if (updateMode_) {
+        dc.SetBackground(wxBrush(ui::Surface)); dc.Clear();
+        std::unique_ptr<wxGraphicsContext> graphics(wxGraphicsContext::Create(dc));
+        if (graphics) { const double scale=FromDIP(100)/100.0; graphics->Scale(scale,scale); PaintCompactUpdate(*graphics); }
+        return;
+    }
     if (!backdrop_.IsOk()) BuildBackdrop();
     if(!card_.IsOk())BuildArtwork();
     if(pageDirty_||!page_.IsOk())BuildStaticPage();
@@ -166,6 +182,7 @@ void SetupWindow::Paint(wxPaintEvent&) {
     if(!inlineMessage_.empty())ui::Text(*graphics,{inlineMessage_,{520,490},11,ui::Accent});
 }
 void SetupWindow::UpdateControls() {
+    if (updateMode_) { UpdateCompactControls(); return; }
     pageDirty_=true;
     const bool ready = snapshot_.phase == setup::Phase::Ready;
     const bool failed = snapshot_.phase == setup::Phase::Failed;

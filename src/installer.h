@@ -41,6 +41,7 @@ struct UpdateRequest {
     bool silent = false;
     bool acceptedHandoff = false;
     Release release;
+    unsigned displayStart = 0;
     unsigned parentPid = 0;
     fs::path readyFile;
     bool workerMode = false;

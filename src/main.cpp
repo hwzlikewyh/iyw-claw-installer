@@ -54,6 +54,10 @@ std::optional<setup::UpdateRequest> ParseUpdateRequest(int argc, wxChar** argv) 
         request.releaseId = found->second;
     request.requestURL = required("url");
     request.accessToken = values.find("token") != values.end() ? values.at("token") : values["access-token"];
+    wxString displayed;
+    long percent = 0;
+    if (wxGetEnv(wxS("IYW_UPDATE_DISPLAY_PERCENT"), &displayed) && displayed.ToLong(&percent)
+        && percent >= 0 && percent < 100) request.displayStart = static_cast<unsigned>(percent);
     request.silent = silent;
     request.acceptedHandoff = accepted;
     if ((request.channel != "stable" && request.channel != "beta") ||
