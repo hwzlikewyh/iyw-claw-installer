@@ -73,7 +73,39 @@ fs::path InstalledBrandIcon(const fs::path& root) {
     return BrandConfigurationDirectory(root)/"branding"/IYW_RUNTIME_ICON_NAME;
 }
 
+namespace {
+void FetchBrandPolicy(FileWork& work) {
+    constexpr std::size_t MaxPolicyBytes = 32 * 1024;
+    std::string body;
+    const auto url = std::string(FusionBase) + "/app-updates/v1/brand-policy?brandId=" + Brand().id;
+    try {
+        ReadHttps(url, [&](const char* bytes, std::size_t count) {
+            if (count > MaxPolicyBytes - body.size()) throw std::runtime_error("品牌权限响应过大");
+            body.append(bytes,count);
+        },work.job);
+        const auto response = nlohmann::json::parse(body);
+        const auto& policy = response.at("data");
+        if (response.at("code") != 1 || policy.at("brandId") != Brand().id ||
+            !policy.at("hiddenFeatures").is_array()) throw std::runtime_error("品牌权限响应无效");
+        const auto revision = policy.at("revisionId").get<std::string>();
+        if (revision.empty() || revision.size()>19 || revision[0]=='0' ||
+            revision.find_first_not_of("0123456789") != std::string::npos)
+            throw std::runtime_error("品牌修订无效");
+        for (const auto& key : policy.at("hiddenFeatures"))
+            if (!key.is_string()) throw std::runtime_error("品牌功能标识无效");
+        const auto json = policy.dump();
+        WriteBrandFile(BrandConfigurationDirectory(work.progress.destination)/"brand-policy.json",
+            reinterpret_cast<const unsigned char*>(json.data()),json.size());
+        work.progress.events.push_back("已同步品牌功能配置，修订 " + revision);
+    } catch (const std::exception&) {
+        if (work.progress.cancellable) CheckCancel(work.job);
+        work.progress.events.push_back("本次未能同步品牌功能配置，主程序将在联网后重试。");
+    }
+}
+}
+
 void SaveBrandConfiguration(FileWork& work) {
+    FetchBrandPolicy(work);
     if(Brand().preserve)return;
     const auto value=nlohmann::json{
         {"schemaVersion",1},{"brandId",setup::Brand().id},{"displayName",setup::Brand().name},
