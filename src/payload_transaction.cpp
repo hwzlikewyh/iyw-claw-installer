@@ -250,7 +250,7 @@ void BeginDirectInstall(const Release& release,FileWork& work) {
     CheckPreviousApplication(work);
     WriteDeploymentSelection(release,work,false);
     SaveDeployment(work,"prepared");
-    if(fs::exists(app))MoveAppDirectory(app,work.deployment/"previous-app");
+    if(fs::exists(app))MoveAppDirectory(app,work.deployment/"previous-app",&work);
     SaveDeployment(work,"backed-up");
     ActivatePreparedApp(release,work);
     work.installerStarted=true;SaveDeployment(work,"swapped");

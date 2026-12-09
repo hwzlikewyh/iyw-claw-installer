@@ -1,0 +1,11 @@
+{
+  "brandId": "lian",
+  "displayName": "连助理",
+  "companyName": "连助理",
+  "productKey": "iyw-claw",
+  "identifier": "app.iywclaw.lian",
+  "urlScheme": "iyw-assistant-lian",
+  "logo": "logo.png",
+  "logoSha256": "945f113670f5acbc38d133635d9a48bfe068539a565586a44aad7b58d40effa0",
+  "promotionChannel": "stable"
+}

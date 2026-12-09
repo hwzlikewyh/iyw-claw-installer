@@ -1,4 +1,5 @@
 #include "payload_elevation.h"
+#include "payload_directory.h"
 #include <shellapi.h>
 #include <shlwapi.h>
 #include <fstream>
@@ -73,12 +74,21 @@ std::optional<int> ElevateInteractiveWizard() {
 bool DirectNeedsElevation(const fs::path& root) {
     try {
         ProbeDirectory(root);ProbeDirectory(root/"staging");
-        if(fs::exists(root/"app"))ProbeDirectory(root/"app");
+        if(fs::exists(root/"app")) {
+            ProbeDirectory(root/"app");
+            const auto error = AppDirectoryDeleteAccess(root/"app");
+            // 仍在运行的应用可能暂时阻止 DELETE 打开，提交前由正常退出流程处理。
+            if(error != ERROR_SUCCESS && error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION)
+                throw fs::filesystem_error("旧应用目录改名权限检查失败",root/"app",
+                    std::error_code(error,std::system_category()));
+        }
         ProbeDirectory(UserHome()/setup::Brand().userDirectory/"inventory");
         return false;
     } catch(const fs::filesystem_error& error) {
         if(error.code().value()!=ERROR_ACCESS_DENIED)throw;
-        if(IsElevated())throw std::runtime_error("管理员权限仍无法写入安装或环境目录，请检查目录权限。");
+        if(IsElevated())throw std::runtime_error("管理员权限仍无法写入或改名目录：" +
+            error.path1().u8string() + "，win32_error=" + std::to_string(error.code().value()) +
+            "。请检查目录访问权限和安全软件拦截记录。");
         return true;
     }
 }
