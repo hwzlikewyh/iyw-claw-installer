@@ -96,8 +96,15 @@ Handle UpdateParent(const UpdateRequest& request) {
     Handle parent(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,request.parentPid));
     if(!parent||!SameUser(parent.get()))throw std::runtime_error("更新调用方身份无效。");
     wchar_t path[32768]{};DWORD size=32768;
-    if(!QueryFullProcessImageNameW(parent.get(),0,path,&size)||!UnderApp(std::wstring(path,size),request.destination)||
-       fs::path(path).filename()!=L"iyw-claw.exe")throw std::runtime_error("更新调用方不是当前安装的应用。");
+    if(!QueryFullProcessImageNameW(parent.get(),0,path,&size)||!UnderApp(std::wstring(path,size),request.destination))
+        throw std::runtime_error("更新调用方不是当前安装的应用。");
+    const fs::path executable(path);
+    bool installed = executable.filename() == L"iyw-claw.exe";
+#ifdef IYW_GPUI_SOURCE
+    installed = installed || (executable.filename() == L"iyw-gpui-desktop.exe" &&
+        fs::equivalent(executable.parent_path(), request.destination / "app"));
+#endif
+    if (!installed) throw std::runtime_error("更新调用方不是当前安装的应用。");
     VerifySignature(fs::path(path));RequirePlainPath(request.readyFile);
     if(request.readyFile.empty()||!request.readyFile.is_absolute())throw std::runtime_error("更新握手路径无效。");
     return parent;

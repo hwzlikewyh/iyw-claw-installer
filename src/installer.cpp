@@ -109,7 +109,8 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
         identity<<release.version<<'\n'<<release.sha256<<'\n';}
     work.progress.version = release.version;
     work.progress.releaseChannel = release.channel;
-    work.progress.events.push_back("Fusion 发布版本：" + release.version + "；通道：" + release.channel + "；平台：" + platform.target + "/" + platform.arch);
+    const auto origin = release.url.empty() ? "GPUI 本地安装包：" : "Fusion 发布版本：";
+    work.progress.events.push_back(origin + release.version + "；通道：" + release.channel + "；平台：" + platform.target + "/" + platform.arch);
     work.job.Publish(work.progress);
     ResolvePresetEnvironment(release,work);
     constexpr std::uint64_t MinimumFree = 2ULL * 1024 * MiB;
@@ -119,7 +120,8 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
     if (fs::space(work.staging).available < release.size + 64 * MiB)
         throw std::runtime_error("临时下载目录空间不足。");
     const bool pendingDirect=work.directPayload&&fs::exists(work.progress.destination/"staging/direct-install.json");
-    const bool reused=!work.needsElevation&&!pendingDirect&&ReuseApplication(release,work);
+    // 普通桌面版和 GPUI 可共用同一版本号，不能只凭版本跳过本地载荷。
+    const bool reused=!release.url.empty()&&!work.needsElevation&&!pendingDirect&&ReuseApplication(release,work);
     const bool preparedByInstaller = !reused && !work.directPayload && platform.target.rfind("windows",0)==0;
     if(reused){work.progress.reused[2]=true;work.progress.reused[3]=true;work.progress.reused[5]=true;}
     if(!reused){
@@ -203,7 +205,13 @@ void InstallJob::Run(fs::path root, std::optional<UpdateRequest> request) {
     Snapshot result; result.destination = std::move(root);
     FileWork work{*this, {}, result, std::chrono::steady_clock::now(), {}};
     try {
-        work.staging = CreateStaging(); Execute(work, request);
+        work.staging = CreateStaging();
+#ifdef IYW_GPUI_SOURCE
+        if (!request) Execute(work, GpuiPackage(result.destination));
+        else Execute(work, request);
+#else
+        Execute(work, request);
+#endif
 #ifdef _WIN32
         if (!request || !request->workerMode) ClearRestartSession(result.destination);
     } catch (const SystemRestart& restart) {

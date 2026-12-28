@@ -10,7 +10,11 @@ void SetupWindow::PaintShell(wxGraphicsContext& g){
     ui::Text(g,{wxS("安装向导"),{145,29},11,ui::Muted});
     g.StrokeLine(32,578,Width()-32,578);
     g.SetPen(*wxTRANSPARENT_PEN);g.SetBrush(wxBrush(ui::Accent));g.DrawEllipse(691,607,5,5);
+#ifdef IYW_GPUI_SOURCE
+    ui::Text(g,{wxS("GPUI 原生工作台  /  ")+wxString::FromUTF8(IYW_GPUI_VERSION),{706,599},11,ui::Muted});
+#else
     ui::Text(g,{wxS("Fusion 官方分发  /  稳定通道"),{706,599},11,ui::Muted});
+#endif
 }
 void SetupWindow::PaintMark(wxGraphicsContext&){ }
 void SetupWindow::PaintContent(wxGraphicsContext& g){
@@ -22,7 +26,11 @@ void SetupWindow::PaintReady(wxGraphicsContext& g){
     ui::Text(g,{wxS("让想法"),{Left,163},42,ui::Ink,true});
     ui::Text(g,{wxS("即刻发生。"),{Left,218},42,wxColour("#b2ccff"),true});
     ui::Text(g,{BrandText(wxS("把原助理带到桌面，让 AI 与你一起完成。")),{Left,293},13,ui::Muted});
+#ifdef IYW_GPUI_SOURCE
+    ui::Text(g,{wxS("使用随附的 GPUI 应用包，联网补齐运行环境。"),{Left,321},13,ui::Muted});
+#else
     ui::Text(g,{installedVersion_.empty()?wxString(wxS("下载稳定版，自动准备所需环境。")):wxString(wxS("将沿用原安装位置更新，保留已有数据。")),{Left,321},13,ui::Muted});
+#endif
     g.SetPen(wxPen(ui::Line,1));g.StrokeLine(Left,355,Right,355);
     ui::Text(g,{wxS("支持升级、重装与版本回退"),{Left,502},11,ui::Muted});
     ui::Text(g,{wxS("安装前可以选择位置"),{Left,527},11,ui::Muted});
@@ -41,9 +49,15 @@ void SetupWindow::PaintConfigure(wxGraphicsContext& g){
         ui::Text(g,{wxString::Format(wxS("目标版本 %s  ·  %s 通道"),wxString::FromUTF8(updateRequest_->release.version),wxString::FromUTF8(updateRequest_->channel)),{Left,402},12,ui::Muted});
         ui::Text(g,{wxS("复用已校验更新包；环境按组件核对，只补齐缺项。"),{Left,429},12,ui::Muted});
     } else {
+#ifdef IYW_GPUI_SOURCE
+        ui::Text(g,{wxS("GPUI 原生工作台 ")+wxString::FromUTF8(IYW_GPUI_VERSION),{Left,373},14,ui::Ink,true});
+        ui::Text(g,{wxS("向导将校验随附的应用包与发布签名。"),{Left,402},12,ui::Muted});
+        ui::Text(g,{wxS("安装到已有目录将替换应用，保留数据和设置。"),{Left,429},12,ui::Muted});
+#else
         ui::Text(g,{wxS("当前发布版本"),{Left,373},14,ui::Ink,true});
         ui::Text(g,{wxS("每次从 Fusion 实时获取匹配的安装包。"),{Left,402},12,ui::Muted});
         ui::Text(g,{wxS("下载校验后，由正式安装器完成环境配置。"),{Left,429},12,ui::Muted});
+#endif
     }
     ui::Text(g,{wxS("建议预留至少 2 GiB 可用空间。"),{Left,469},11,ui::Muted});
 }

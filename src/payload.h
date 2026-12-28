@@ -7,6 +7,10 @@ inline constexpr char LegacyPendingMarker[] = "staging/installer-app-pending-v1"
 inline constexpr std::uint64_t MaxPayloadBytes = 4ULL * 1024 * MiB;
 inline constexpr unsigned MaxPayloadFiles = 100000;
 void VerifyPayload(const Release& release, FileWork& work);
+#ifdef IYW_GPUI_SOURCE
+UpdateRequest GpuiPackage(const fs::path& destination);
+void VerifyGpuiPackage();
+#endif
 fs::path PayloadRelative(const std::string& value);
 void RequirePlainPath(const fs::path& path);
 void ExtractPayload(FileWork& work, const fs::path& root);

@@ -19,6 +19,9 @@
 #include <iostream>
 #ifdef _WIN32
 #include "payload_elevation.h"
+#ifdef IYW_GPUI_SOURCE
+#include "payload.h"
+#endif
 #include "command.h"
 #include "win7_restart.h"
 #endif
@@ -146,8 +149,24 @@ public:
             } catch(const std::exception&) { processResult_=1; }
             return true;
         }
+#ifdef IYW_GPUI_SOURCE
+        if (argc == 2 && wxString(argv[1]) == wxS("--verify-gpui-package")) {
+            capabilityMode_ = true;
+            try {
+                setup::VerifyGpuiPackage();
+                std::cout << IYW_GPUI_SOURCE << std::endl;
+            } catch (const std::exception& error) {
+                std::cerr << error.what() << std::endl;
+                processResult_ = 1;
+            }
+            return true;
+        }
+#endif
         if(argc==2&&wxString(argv[1])==wxS("--capabilities")) {
             std::cout << "{\"protocol\":2,\"payload\":\"app_payload_zip\",\"target\":\"windows\",\"arch\":\"x86_64\","
+#ifdef IYW_GPUI_SOURCE
+                "\"gpui_source\":\"" IYW_GPUI_SOURCE "\",\"gpui_version\":\"" IYW_GPUI_VERSION "\",\"gpui_update_parent\":1,"
+#endif
                 "\"runtime_branding\":1,\"nsis_targets\":[\"windows/x86_64\",\"windows/i686\"]}" << std::endl;
             capabilityMode_=true;
             return true;

@@ -36,6 +36,17 @@ add_executable(iyw-installer WIN32 MACOSX_BUNDLE
   src/window.cpp src/window_paint.cpp src/window_art.cpp src/window_motion.cpp src/window_progress.cpp src/window_actions.cpp src/window_update.cpp)
 target_link_libraries(iyw-installer PRIVATE wx::core wx::base)
 target_compile_definitions(iyw-installer PRIVATE wxDEBUG_LEVEL=0)
+if(DEFINED ENV{IYW_GPUI_SOURCE} OR DEFINED ENV{IYW_GPUI_VERSION})
+  string(LENGTH "$ENV{IYW_GPUI_SOURCE}" source_length)
+  if(NOT WIN32 OR NOT IYW_BRAND_ID STREQUAL "iyw" OR NOT IYW_RELEASE_ID STREQUAL "" OR
+     NOT source_length EQUAL 40 OR NOT "$ENV{IYW_GPUI_SOURCE}" MATCHES "^[0-9a-f]+$" OR
+     NOT "$ENV{IYW_GPUI_VERSION}" MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
+    message(FATAL_ERROR "Expected a Windows GPUI build with one fixed source and version")
+  endif()
+  target_sources(iyw-installer PRIVATE src/gpui_payload.cpp)
+  target_compile_definitions(iyw-installer PRIVATE
+    IYW_GPUI_SOURCE="$ENV{IYW_GPUI_SOURCE}" IYW_GPUI_VERSION="$ENV{IYW_GPUI_VERSION}")
+endif()
 target_include_directories(iyw-installer PRIVATE resources vendor)
 target_include_directories(iyw-installer BEFORE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_include_directories(iyw-installer BEFORE PRIVATE "${IYW_BRAND_ASSETS}")
