@@ -19,6 +19,7 @@
 #include <iostream>
 #ifdef _WIN32
 #include "payload_elevation.h"
+#include "install_location.h"
 #include "command.h"
 #include "win7_restart.h"
 #endif
@@ -167,6 +168,18 @@ private:
     bool OpenWizard() {
         try {
             auto request=ParseUpdateRequest(argc,argv);
+#ifdef _WIN32
+            if(request) {
+                try {
+                    request->destination=setup::ResolveInstallLocation(request->destination);
+                    setup::RequirePlainPath(request->destination/"config/branding.json");
+                } catch(const std::exception& error) {
+                    if(!request->parentPid)throw;
+                    setup::ReportUpdateFailure(*request,error.what());
+                    return false;
+                }
+            }
+#endif
             if(request)setup::LoadInstalledBrand(request->destination);
             SetAppName(BrandText(wxS("原助理安装向导")));
             SetAppDisplayName(BrandText(wxS("原助理安装向导")));
@@ -182,7 +195,13 @@ private:
             }
 #endif
             instance_=std::make_unique<wxSingleInstanceChecker>(wxString::FromUTF8(std::string("iyw-claw-setup-")+setup::Brand().id+"-")+wxGetUserId());
-            if(instance_->IsAnotherRunning())return false;
+            if(instance_->IsAnotherRunning()) {
+#ifdef _WIN32
+                if(request&&request->parentPid)
+                    setup::ReportUpdateFailure(*request,"安装向导已打开，请在原窗口继续操作或关闭后重试。");
+#endif
+                return false;
+            }
             wxInitAllImageHandlers();
 #ifdef _WIN32
             std::optional<setup::fs::path> resumeRoot;

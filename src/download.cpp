@@ -1,5 +1,9 @@
 #include "release.h"
+#ifdef _WIN32
+#include "payload.h"
+#endif
 #include <array>
+#include <algorithm>
 #include <fstream>
 #include <future>
 #include <stdexcept>
@@ -70,6 +74,7 @@ void DownloadPackage(const Release& release,FileWork& work){
     const std::string package = Brand().name + " " + release.version +
         (release.channel == "beta" ? " 测试版" : " 稳定版");
     work.progress.detail = "正在下载" + package;
+    work.progress.events.push_back(work.progress.detail);
     std::uint64_t probeBytes=0;
     bool completed=false;
     try{
@@ -90,5 +95,147 @@ void DownloadPackage(const Release& release,FileWork& work){
         Sequential(release,work);
     }
     fs::rename(work.staging/"setup.part",work.staging/"setup.exe");
+}
+
+namespace {
+void CheckCachePath(const fs::path& path) {
+    if(!path.is_absolute())throw std::runtime_error("缓存位置无效。");
+#ifdef _WIN32
+    RequirePlainPath(path);
+#else
+    if(fs::is_symlink(path)||fs::is_symlink(path.parent_path()))
+        throw std::runtime_error("缓存位置包含符号链接。");
+#endif
+}
+
+fs::path PackagePath(const Release& release, FileWork& work) {
+    try {
+        const auto path=ApplicationCacheDirectory()/(release.sha256+".package");
+        CheckCachePath(path);
+        return path;
+    } catch(const std::exception& error) {
+        work.progress.events.push_back(std::string("本次无法使用应用缓存：")+error.what());
+        return {};
+    }
+}
+
+bool StageCachedPackage(const fs::path& source, const Release& release, FileWork& work) {
+    if(source.empty())return false;
+    std::error_code error;
+    if(!fs::is_regular_file(fs::symlink_status(source,error))||error||fs::file_size(source,error)!=release.size||error)return false;
+    try { CheckCachePath(source); }
+    catch(const std::runtime_error& error) {
+        work.progress.events.push_back(std::string("已跳过不可用的缓存：")+error.what());
+        return false;
+    }
+    CheckCancel(work.job);
+    work.progress.detail="正在读取已下载的安装包";
+    work.job.Publish(work.progress);
+    const auto staged=work.staging/"setup.exe";
+    fs::copy_file(source,staged,fs::copy_options::none,error);
+    if(error) {
+        if(error==std::errc::no_space_on_device)throw std::runtime_error("暂存安装包空间不足。");
+        if(error==std::errc::file_exists)throw std::runtime_error("暂存安装包已存在。请重新打开向导。");
+        work.progress.events.push_back("缓存读取失败，跳过此文件。系统错误："+std::to_string(error.value()));
+        fs::remove(staged);
+        return false;
+    }
+    const auto stage=static_cast<unsigned>(StageIndex(Phase::Downloading));
+    work.progress.reused[stage]=true;
+    try { VerifyDownload(release,work); }
+    catch(const PackageDigestMismatch&) {
+        work.progress.reused[stage]=false;
+        work.packageLock.reset();
+        fs::remove(staged);
+        work.progress.events.push_back("缓存内容与发布摘要不符，跳过该文件。");
+        return false;
+    }
+    work.progress.events.push_back("已复用本地安装包，大小、SHA-256 与发布签名校验通过。");
+    return true;
+}
+
+std::vector<fs::path> OtherPackages(const fs::path& target) {
+    std::vector<fs::path> files;
+    if(target.empty())return files;
+    std::error_code error;
+    for(fs::directory_iterator it(target.parent_path(),error),end;!error&&it!=end;it.increment(error)) {
+        const auto& file=it->path();
+        if(file==target||file.extension()!=".package")continue;
+        const auto name=file.stem().u8string();
+        if(name.size()!=64||name.find_first_not_of("0123456789abcdef")!=std::string::npos)continue;
+        if(fs::is_regular_file(it->symlink_status(error)))files.push_back(file);
+    }
+    return files;
+}
+
+// 旧客户端以发布编号等信息命名。只检查同长度的候选文件，再按本次清单完整验签。
+bool StageLegacyPackage(const std::pair<fs::path,fs::path>& paths, const Release& release, FileWork& work) {
+    for(const auto& file:OtherPackages(paths.first))
+        if(file!=paths.second&&StageCachedPackage(file,release,work))return true;
+    return false;
+}
+
+void PrunePackages(const fs::path& target) {
+    constexpr std::uint64_t limit=1024*MiB;
+    std::uint64_t total=fs::file_size(target);
+    std::vector<std::pair<fs::file_time_type,fs::path>> files;
+    std::error_code error;
+    for(const auto& path:OtherPackages(target)) {
+        const auto modified=fs::last_write_time(path,error);
+        if(!error)files.emplace_back(modified,path);
+    }
+    std::sort(files.rbegin(),files.rend());
+    for(const auto& entry:files) {
+        const auto& path=entry.second;
+        const auto size=fs::file_size(path,error);
+        if(error)continue;
+        if(total<=limit&&size<=limit-total){total+=size;continue;}
+        CheckCachePath(path);
+        if(fs::is_regular_file(fs::symlink_status(path,error)))fs::remove(path,error);
+    }
+}
+
+void SavePackage(const fs::path& target, FileWork& work) {
+    if(target.empty())return;
+    const auto temporary=target.parent_path()/(work.staging.filename().u8string()+".part");
+    bool copied=false;
+    try {
+        CheckCachePath(target);
+        fs::create_directories(target.parent_path());
+        CheckCachePath(temporary);
+        copied=fs::copy_file(work.staging/"setup.exe",temporary);
+        if(!copied)throw std::runtime_error("无法写入缓存临时文件。");
+        CheckCachePath(target);
+        fs::rename(temporary,target);
+        copied=false;
+        work.progress.events.push_back("已保存校验通过的安装包，重试时可直接复用。");
+        try {PrunePackages(target);}
+        catch(const std::exception&) {work.progress.events.push_back("旧版缓存暂未清理，安装不受影响。");}
+    } catch(const std::exception& error) {
+        if(copied){std::error_code ignored;fs::remove(temporary,ignored);}
+        work.progress.events.push_back(std::string("本次安装继续，未能保存下载缓存：")+error.what());
+    }
+}
+}
+
+void PreparePackage(const Release& release, FileWork& work, const UpdateRequest* request) {
+    if(fs::space(work.staging).available<release.size+64*MiB)
+        throw std::runtime_error("临时下载目录空间不足。");
+    const auto supplied=request?request->packageCache:fs::path{};
+    if(request&&request->workerMode) {
+        if(!StageCachedPackage(supplied,release,work))throw std::runtime_error("权限助手无法复核已暂存的安装包。");
+        return;
+    }
+    const auto target=PackagePath(release,work);
+    if(StageCachedPackage(target,release,work))return;
+    bool found=supplied!=target&&StageCachedPackage(supplied,release,work);
+    if(!found)found=StageLegacyPackage({target,supplied},release,work);
+    if(!found) {
+        // 交接时下载权限仍由主程序管理。缓存失效则交还主程序，不能擅自改用匿名请求。
+        if(request&&!request->resumed)throw std::runtime_error("更新缓存已失效，请在应用内重新检查更新。");
+        DownloadPackage(release,work);
+        VerifyDownload(release,work);
+    }
+    SavePackage(target,work);
 }
 }

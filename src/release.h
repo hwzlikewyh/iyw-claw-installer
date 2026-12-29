@@ -1,6 +1,7 @@
 #pragma once
 #include "installer.h"
 #include <functional>
+#include <stdexcept>
 
 namespace setup {
 inline constexpr char FusionBase[] = "https://gateway.iyw.cn/iyw-fusion-api";
@@ -31,6 +32,9 @@ void PostHttps(const std::string& url,const std::string& body,const Receive& rec
 bool ReadHttpsRange(const std::string& url, const std::pair<std::uint64_t,std::uint64_t>& range,
     const Receive& receive, InstallJob& job);
 void DownloadPackage(const Release& release, FileWork& work);
+struct PackageDigestMismatch : std::runtime_error { using std::runtime_error::runtime_error; };
+fs::path ApplicationCacheDirectory();
+void PreparePackage(const Release& release, FileWork& work, const UpdateRequest* request);
 void VerifyDownload(const Release& release, FileWork& work);
 void InstallPackage(const Release& release, FileWork& work);
 void VerifyInstalled(const Release& release, FileWork& work);

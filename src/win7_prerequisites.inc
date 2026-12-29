@@ -51,7 +51,9 @@ fs::path NativeSystemDirectory() {
 std::string ReadVersion(FileWork& work, const fs::path& powershell) {
     const auto output = work.staging / "powershell-check.log";
     const auto code = RunCommand({powershell,
-        {"-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; $PSVersionTable.PSVersion.ToString(); exit 0"},
+        {"-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference='Stop'; \"$($PSVersionTable.PSVersion)\"; "
+            "if ($ExecutionContext.SessionState.LanguageMode -eq 'ConstrainedLanguage') { 'ConstrainedLanguage' }; exit 0"},
         output, 30});
     auto version = ReadOutput(output);
     version.erase(std::remove_if(version.begin(), version.end(), [](unsigned char value) {
@@ -62,6 +64,11 @@ std::string ReadVersion(FileWork& work, const fs::path& powershell) {
         if (error.size() > 280) error.resize(280);
         throw std::runtime_error("Windows PowerShell 启动异常，退出码：" +
             std::to_string(code) + (error.empty() ? "。" : "。" + error));
+    }
+    const auto restricted = version.find("ConstrainedLanguage");
+    if (restricted != std::string::npos) {
+        version.resize(restricted);
+        work.progress.checks.push_back("PowerShell 使用受限语言模式，主程序身份由 Windows 包管理服务处理。");
     }
     return version;
 }
@@ -291,7 +298,7 @@ void CheckWindowsPowerShell(const Platform& platform, FileWork& work) {
         if (versionAtLeast51) {
             if (platform.target == "windows7")
                 InstallDotNet(work, UserHome() / L".iyw-claw/cache/prerequisites");
-            work.progress.checks.push_back("PowerShell " + version + "：检查通过。");
+            work.progress.checks.push_back("PowerShell " + version + "：版本符合要求。");
             return;
         }
         if (platform.target != "windows7")

@@ -12,6 +12,9 @@
 #include <wx/dirdlg.h>
 #include <wx/msgdlg.h>
 #include <wx/utils.h>
+#ifdef _WIN32
+#include "install_location.h"
+#endif
 #include <utility>
 
 namespace {
@@ -28,10 +31,18 @@ wxString ToText(const std::string& value) { return wxString::FromUTF8(value); }
 }
 void SetupWindow::CheckExistingInstallation() {
 #ifdef _WIN32
+    resolvedLocation_.clear();
     try {
         const auto selected = setup::fs::u8path(path_->GetValue().ToUTF8().data());
         installedVersion_ = wxString::FromUTF8(setup::ExistingInstallVersion(selected));
+        if(!updateRequest_&&selected.is_absolute()) {
+            const auto root=setup::SelectedInstallRoot(selected);
+            const auto target=setup::ResolveInstallLocation(root);
+            if(_wcsicmp(target.c_str(),root.c_str())!=0)resolvedLocation_=target;
+        }
     } catch (const std::exception&) { installedVersion_.clear(); }
+    if(resolvedLocation_.empty())path_->UnsetToolTip();
+    else path_->SetToolTip(ToText(resolvedLocation_.u8string()));
     if (!installedVersion_.empty() && !updateRequest_) configuring_ = true;
 #endif
     if (close_) UpdateControls();
@@ -78,11 +89,17 @@ void SetupWindow::StartInstall() {
     try {
         auto folder = setup::fs::u8path(path_->GetValue().ToUTF8().data());
 #ifdef _WIN32
-        const auto selected = updateRequest_ ? setup::NormalizeExistingInstallRoot(folder) : setup::SelectedInstallRoot(folder);
-        if (!selected.empty()) {
-            folder = selected;
-            path_->ChangeValue(wxString::FromUTF8(folder.u8string()));
+        if(!updateRequest_) {
+            const auto selected=setup::SelectedInstallRoot(folder);
+            folder=setup::ResolveInstallLocation(selected);
+            const auto& expected=resolvedLocation_.empty()?selected:resolvedLocation_;
+            if(_wcsicmp(folder.c_str(),expected.c_str())!=0) {
+                inlineMessage_=wxS("链接目标已改变，请确认实际位置后重试。");
+                CheckExistingInstallation();return;
+            }
         }
+        // 保留用户选择的入口，重试时仍与首次确认的实际目录比对。
+        if(updateRequest_)path_->ChangeValue(ToText(folder.u8string()));
 #endif
         if (folder.empty() || !folder.is_absolute()) {
             inlineMessage_=BrandText(wxS("请选择完整的文件夹路径，例如 D:\\原助理。"));canvas_->Refresh();
@@ -109,6 +126,7 @@ void SetupWindow::StartInstall() {
         inlineMessage_=ToText(error.what());
         if (updateMode_) {
             snapshot_.phase = setup::Phase::Failed;
+            snapshot_.detail = error.what();
             silentUpdate_ = false;
             Show(); UpdateControls();
         }
@@ -120,6 +138,8 @@ void SetupWindow::OnPrimary() {
     if (snapshot_.phase == setup::Phase::RestartRequired) { OfferRestart(); return; }
     if (updateMode_ && snapshot_.phase != setup::Phase::Complete) {
         if (updateRequest_) updateRequest_ = setup::ManualUpdateRetry(*updateRequest_);
+        if (diagnosticText_->IsShown()) ToggleDiagnostics();
+        copy_->SetLabel(wxS("复制诊断信息"));
         silentUpdate_ = false; StartInstall(); return;
     }
     if (snapshot_.phase == setup::Phase::Complete) {
@@ -167,7 +187,7 @@ void SetupWindow::Tick(wxTimerEvent&) {
             silentUpdate_ = false; closing_ = false; Show(); Raise(); UpdateControls();
             OfferRestart(); return;
         }
-        if (closing_) { Destroy(); return; }
+        if (closing_) { Close(); return; }
         if ((updateMode_ || resumed_) && snapshot_.phase == setup::Phase::Complete) {
             try { setup::LaunchInstalled(snapshot_, updateRequest_ && !updateRequest_->resumedFresh); Destroy(); return; }
             catch (const std::exception& error) {
@@ -204,9 +224,18 @@ void SetupWindow::CloseWindow(wxCloseEvent& event) {
             closing_=true;inlineMessage_=wxS("正在完成安装，结束后将自动关闭。");UpdateControls();event.Veto();return;
         }
         if (!cancelling_) OnSecondary();
-        if (!Running()) { Destroy(); return; }
-        closing_ = cancelling_;
-        event.Veto(); return;
+        if (Running()) {closing_ = cancelling_;event.Veto();return;}
     }
-    timer_.Stop(); animation_.Stop(); job_.Cancel(); job_.Join(); Destroy();
+    timer_.Stop(); animation_.Stop(); job_.Cancel(); job_.Join();
+    if(snapshot_.restoreOnClose) {
+        snapshot_.restoreOnClose=false;
+        try { setup::LaunchExistingForUpdate(snapshot_.destination); }
+        catch(const std::exception& error) {
+            if(event.CanVeto()) {
+                inlineMessage_=ToText(error.what());closing_=false;
+                UpdateControls();event.Veto();return;
+            }
+        }
+    }
+    Destroy();
 }

@@ -262,7 +262,7 @@ void PrepareDirectPayload(const Release& release,FileWork& work) {
     work.deployment=root/"staging"/("direct-"+work.staging.filename().u8string());
     RequirePlainPath(work.deployment);fs::create_directories(work.deployment);
     BeginStage(work,Phase::Verifying);
-    work.progress.detail="正在退出应用前预先校验应用载荷与 WebView2";work.job.Publish(work.progress);
+    work.progress.detail="正在解包并检查应用与 WebView2";work.job.Publish(work.progress);
     const auto incoming = work.deployment/"incoming";
     ExtractPayload(work,incoming);ValidatePayloadTree(incoming,release,work);EnsureWebView(work);
     CheckCancel(work.job);

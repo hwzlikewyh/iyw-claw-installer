@@ -24,6 +24,12 @@ BOOL CALLBACK CloseWindowForProcess(HWND window,LPARAM processId) {
     return TRUE;
 }
 bool UnderApp(const std::wstring& path,const fs::path& root) {
+    // Windows 可能返回从旧快捷方式启动时使用的别名，按实际目录核对主程序。
+    const fs::path executable(path);
+    if(_wcsicmp(executable.filename().c_str(),L"iyw-claw.exe")==0) {
+        std::error_code error;
+        if(fs::equivalent(executable.parent_path(),root/"app",error))return true;
+    }
     auto prefix=fs::weakly_canonical(root/"app").wstring()+L"\\";
     return path.size()>prefix.size()&&CompareStringOrdinal(path.data(),static_cast<int>(prefix.size()),prefix.data(),static_cast<int>(prefix.size()),TRUE)==CSTR_EQUAL;
 }

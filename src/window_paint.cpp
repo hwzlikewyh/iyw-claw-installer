@@ -34,7 +34,15 @@ void SetupWindow::PaintConfigure(wxGraphicsContext& g){
     ui::Text(g,{wxS("安装位置"),{Left,224},12,ui::Ink,true});
     ui::Rounded(g,{Left,250,Right-Left,48},ui::Ground);
     g.SetPen(wxPen(wxColour("#3e424e"),1));g.StrokeLine(793,263,793,285);
-    ui::Text(g,{wxS("沿用已有目录，可升级、重装或回退。"),{Left,313},11,ui::Muted});
+    wxString location=wxS("沿用已有目录，可升级、重装或回退。");
+#ifdef _WIN32
+    if(!resolvedLocation_.empty()) {
+        auto target=wxString::FromUTF8(resolvedLocation_.u8string());
+        if(target.size()>32)target=target.Left(10)+wxS("…")+target.Right(21);
+        location=wxS("实际安装到 ")+target;
+    }
+#endif
+    ui::Text(g,{location,{Left,313},11,ui::Muted});
     g.SetPen(wxPen(ui::Line,1));g.StrokeLine(Left,353,Right,353);
     if (configuring_ && updateRequest_) {
         ui::Text(g,{BrandText(wxS("正在更新原助理")),{Left,373},14,ui::Ink,true});

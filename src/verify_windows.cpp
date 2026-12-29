@@ -49,7 +49,7 @@ void VerifyHash(const Release& release, FileWork& work) {
     std::ostringstream text;
     for (const auto byte : digest) text << std::hex << std::setfill('0') << std::setw(2) << static_cast<unsigned>(byte);
     if (work.progress.phaseDone != release.size || text.str() != release.sha256)
-        throw std::runtime_error("安装包 SHA-256 与 Fusion 发布摘要不一致，已停止安装。");
+        throw PackageDigestMismatch("安装包 SHA-256 与 Fusion 发布摘要不一致，已停止安装。");
 }
 std::string HashFile(const fs::path& path){
     auto file=OpenLocked(path);Algorithm algorithm;Hash hash(algorithm.value);
@@ -62,7 +62,7 @@ std::string HashFile(const fs::path& path){
     std::ostringstream text;for(auto byte:digest)text<<std::hex<<std::setfill('0')<<std::setw(2)<<static_cast<unsigned>(byte);return text.str();
 }
 namespace {
-void VerifyPublisher(const fs::path& path, const wchar_t* publisher,
+std::vector<BYTE> VerifyPublisher(const fs::path& path, const wchar_t* publisher,
     const char* mismatch) {
     WINTRUST_FILE_INFO file{}; file.cbStruct = sizeof(file); file.pcwszFilePath = path.c_str();
     WINTRUST_DATA trust{}; trust.cbStruct = sizeof(trust); trust.dwUIChoice = WTD_UI_NONE;
@@ -71,14 +71,16 @@ void VerifyPublisher(const fs::path& path, const wchar_t* publisher,
     trust.dwProvFlags = WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT;
     GUID action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
     const auto result = WinVerifyTrust(nullptr, &action, &trust);
-    bool publisherMatches = false;
+    std::vector<BYTE> subject;
     if (result == ERROR_SUCCESS) {
         const auto provider = WTHelperProvDataFromStateData(trust.hWVTStateData);
         const auto signer = provider ? WTHelperGetProvSignerFromChain(provider, 0, FALSE, 0) : nullptr;
         if (signer && signer->csCertChain) {
             wchar_t name[256]{};
             CertGetNameStringW(signer->pasCertChain[0].pCert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, name, 256);
-            publisherMatches = std::wstring(name) == publisher;
+            const auto& encoded = signer->pasCertChain[0].pCert->pCertInfo->Subject;
+            if (std::wstring(name) == publisher && encoded.cbData)
+                subject.assign(encoded.pbData, encoded.pbData + encoded.cbData);
         }
     }
     trust.dwStateAction = WTD_STATEACTION_CLOSE; WinVerifyTrust(nullptr, &action, &trust);
@@ -89,11 +91,18 @@ void VerifyPublisher(const fs::path& path, const wchar_t* publisher,
         if(result==CRYPT_E_FILE_ERROR)detail << "；Windows 无法读取或写入待校验文件。";
         throw std::runtime_error(detail.str());
     }
-    if (!publisherMatches) throw std::runtime_error(mismatch);
+    if (subject.empty()) throw std::runtime_error(mismatch);
+    return subject;
 }
+constexpr auto ReleasePublisher = L"厦门市虹约产品设计有限公司";
 }
 void VerifySignature(const fs::path& path) {
-    VerifyPublisher(path, L"厦门市虹约产品设计有限公司", "安装包的签名发布者与预期不匹配。");
+    VerifyPublisher(path, ReleasePublisher, "安装包的签名发布者与预期不匹配。");
+}
+void VerifyIdentitySignatures(const fs::path& msix, const fs::path& executable) {
+    const auto publisher = VerifyPublisher(msix, ReleasePublisher, "身份包的签名发布者与预期不匹配。");
+    if (VerifyPublisher(executable, ReleasePublisher, "主程序签名发布者与预期不匹配。") != publisher)
+        throw std::runtime_error("主程序与身份包的签名发布者不一致。");
 }
 void VerifyMicrosoftSignature(const fs::path& path) {
     VerifyPublisher(path, L"Microsoft Corporation", "系统组件签名发布者不是 Microsoft。");

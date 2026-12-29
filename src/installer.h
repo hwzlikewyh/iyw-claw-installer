@@ -66,6 +66,8 @@ struct Snapshot {
     std::array<bool,StageCount> reused{};
     bool cancellable = true;
     bool restartRegistered = false;
+    bool restoreOnClose = false;
+    bool transferring = false;
     std::string detail;
     std::string version;
     fs::path destination;

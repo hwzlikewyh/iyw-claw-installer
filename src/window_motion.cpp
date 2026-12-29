@@ -53,7 +53,8 @@ void SetupWindow::UpdatePointer(double elapsed){
 void SetupWindow::Animate(wxTimerEvent&){
     if(IsIconized()||!IsShownOnScreen())return;
     const auto now=std::chrono::steady_clock::now();
-    if(!Running()&&transition_>=1&&now-lastActivity_>std::chrono::seconds(8)){
+    const bool finishing=updateMode_&&snapshot_.phase==setup::Phase::Complete&&updateProgress_.Value()<1;
+    if(!finishing&&!Running()&&transition_>=1&&now-lastActivity_>std::chrono::seconds(8)){
         animation_.Stop();return;
     }
     const double dt=std::clamp(std::chrono::duration<double>(now-lastFrame_).count(),0.0,MaxFrameStep);

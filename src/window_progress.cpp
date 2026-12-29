@@ -28,7 +28,9 @@ void SetupWindow::PaintProgress(wxGraphicsContext& g){
     PaintStageList(g);
     const double seconds=std::max(0.001,liveSeconds_-snapshot_.stageStartedSeconds);
     const double processed=snapshot_.phaseDone/double(setup::MiB);
-    const auto amount=snapshot_.phase==setup::Phase::Environment?wxString(wxS("自动复用健康组件，补齐缺失或损坏的组件")):
+    const bool environment=snapshot_.phase==setup::Phase::Environment||snapshot_.phase==setup::Phase::PresetDownload;
+    const auto amount=environment&&!snapshot_.transferring?wxString(wxS("自动复用健康组件，补齐缺失或损坏的组件")):
+        snapshot_.phaseTotal&&!snapshot_.transferring?wxString::Format(wxS("已处理 %.1f / %.1f MiB"),processed,snapshot_.phaseTotal/double(setup::MiB)):
         snapshot_.phaseTotal?wxString::Format(wxS("%.1f / %.1f MiB   ·   %.1f MiB/s"),
         processed,snapshot_.phaseTotal/double(setup::MiB),processed/seconds):wxString(wxS("正在等待当前操作完成"));
     ui::Text(g,{amount,{Left,485},11,ui::Muted});

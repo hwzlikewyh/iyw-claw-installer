@@ -19,6 +19,12 @@ namespace {
 void ValidateRoot(const fs::path& root, Snapshot& result) {
     if (root.empty() || !root.is_absolute() || root == root.root_path())
         throw std::runtime_error("请选择完整的应用文件夹路径，不要选择磁盘根目录。");
+#ifdef _WIN32
+    RequirePlainPath(root/"app/iyw-claw.exe");
+    RequirePlainPath(root/"staging");
+    RequirePlainPath(root/"config/branding.json");
+    RequirePlainPath(root/"installer/direct-current.json");
+#endif
 #ifdef __APPLE__
     const auto app = root/fs::u8path(Brand().name + ".app");
 #else
@@ -42,29 +48,29 @@ void SaveFailure(const fs::path& directory, Snapshot& result) {
     // Windows 文本查看器使用 BOM 识别 UTF-8，避免中文诊断被按本地代码页打开。
     log << "\xef\xbb\xbf" << diagnostics::Report(result);
 }
-void StageCachedPackage(const UpdateRequest& request, const Release& release, FileWork& work) {
-    const auto destination = work.staging / "setup.exe";
-    work.progress.phaseTotal = release.size;
-    work.progress.phaseDone = 0;
-    work.progress.detail = "正在复用已验证的应用更新缓存";
-    std::error_code error;
-    if (!fs::is_regular_file(request.packageCache, error) || error ||
-        fs::file_size(request.packageCache, error) != release.size || error)
-        throw std::runtime_error("应用更新缓存大小与发布记录不匹配，请重新检查更新。");
-    fs::copy_file(request.packageCache, destination, fs::copy_options::overwrite_existing, error);
-    if (error) throw std::runtime_error("无法暂存应用更新缓存：" + error.message());
-    work.progress.phaseDone = release.size;
-    work.progress.elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - work.started).count();
-    work.job.Publish(work.progress);
-    VerifyDownload(release, work);
-    work.progress.reused[static_cast<unsigned>(StageIndex(Phase::Downloading))] = true;
-    work.progress.events.push_back("复用应用更新缓存，SHA-256 与发布者签名重新校验通过。");
-}
 }
 #ifdef _WIN32
 #include "win7_restart.inc"
 #endif
 namespace {
+void OfferRestoredApp(FileWork& work) {
+    auto& result=work.progress;
+    const auto& root=result.destination;
+    std::error_code error;
+    if(fs::exists(root/"staging/direct-install.json",error)||error)return;
+    if(fs::exists(root/"staging/installer-app-pending-v1",error)||error)return;
+    if(!fs::is_regular_file(root/"app/iyw-claw.exe",error)||error)return;
+    // 前台重试期间保持应用退出，避免刚恢复的进程再次占用 app 目录。
+    if(!work.silentUpdate&&result.phase==Phase::Failed) {
+        result.restoreOnClose=true;
+        result.events.push_back("可在向导中重试。关闭向导时将重新打开原版本。");
+        return;
+    }
+    try { LaunchExistingForUpdate(root); }
+    catch (const std::exception& restart) {
+        result.events.push_back(std::string("重新打开原版本失败：")+restart.what());
+    }
+}
 void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
     work.updateMode = request && !request->resumedFresh;
     work.silentUpdate = request && request->silent;
@@ -116,29 +122,14 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
     std::uint64_t presetBytes=0;for(const auto& component:work.progress.presets)if(!component.optional)presetBytes+=component.bytes;
     if (work.progress.availableBytes < std::max(MinimumFree, (release.size+presetBytes) * 3))
         throw std::runtime_error("目标磁盘空间不足，建议至少保留 2 GiB 供应用及环境安装。");
-    if (fs::space(work.staging).available < release.size + 64 * MiB)
-        throw std::runtime_error("临时下载目录空间不足。");
     const bool pendingDirect=work.directPayload&&fs::exists(work.progress.destination/"staging/direct-install.json");
     const bool reused=!work.needsElevation&&!pendingDirect&&ReuseApplication(release,work);
     const bool preparedByInstaller = !reused && !work.directPayload && platform.target.rfind("windows",0)==0;
     if(reused){work.progress.reused[2]=true;work.progress.reused[3]=true;work.progress.reused[5]=true;}
-    if(!reused){
-        if (request && !request->packageCache.empty()) {
-            BeginStage(work, Phase::Downloading);
-            work.progress.detail = "正在复用已校验的更新缓存";
-            try { StageCachedPackage(*request, release, work); }
-            catch (const std::exception&) {
-                if (!request->resumed || work.job.IsCancelled()) throw;
-                work.progress.events.push_back("续装缓存未通过校验，正在重新下载所选版本。");
-                work.packageLock.reset();
-                fs::remove(work.staging / "setup.exe");
-                DownloadPackage(release, work);
-                VerifyDownload(release, work);
-            }
-        } else {
-            DownloadPackage(release,work);VerifyDownload(release,work);
-        }
-    }
+    if(!reused)PreparePackage(release,work,request?&*request:nullptr);
+#ifdef _WIN32
+    if(work.directPayload&&!work.needsElevation&&!pendingDirect&&!reused)PrepareDirectPayload(release,work);
+#endif
     PrefetchEnvironment(work);
 #ifdef _WIN32
     if(work.needsElevation) {
@@ -148,8 +139,7 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
         return;
     }
     if(work.directPayload&&!pendingDirect) {
-        if(!reused)PrepareDirectPayload(release,work);
-        else EnsureWebView(work);
+        if(reused)EnsureWebView(work);
         PrepareDirectEnvironment(release,work,true);
         CheckCancel(work.job);
         work.progress.events.push_back("应用、WebView2 与运行环境已准备完成，开始本地切换。");
@@ -232,12 +222,8 @@ void InstallJob::Run(fs::path root, std::optional<UpdateRequest> request) {
         result.events.push_back(result.detail); SaveFailure(work.staging, result);
         work.retainedFiles.clear();
         work.installLock.reset();
-        if (request && !request->workerMode && !request->resumed && (!request->parentPid || work.parentExited) && !work.installerStarted) {
-            try { LaunchExistingForUpdate(result.destination); }
-            catch (const std::exception& restart) {
-                result.events.push_back(std::string("更新未启动，重新打开旧版本失败：") + restart.what());
-            }
-        }
+        if (request && !request->workerMode && !request->resumed && (!request->parentPid || work.parentExited) && !work.installerStarted)
+            OfferRestoredApp(work);
     }
     if(!work.staging.empty()){
         try{

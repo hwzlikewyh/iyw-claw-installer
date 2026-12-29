@@ -13,10 +13,10 @@
 namespace {
 constexpr int Padding = 28;
 constexpr int ContentInset = 32;
-constexpr int CornerRadius = 18;
-constexpr int LabelBaseline = 63;
-constexpr int ProgressTop = 87;
-constexpr int ProgressHeight = 10;
+constexpr int CornerRadius = 14;
+constexpr int LabelBaseline = 81;
+constexpr int ProgressTop = 104;
+constexpr int ProgressHeight = 7;
 constexpr int ErrorWidth = 520;
 const wxColour Panel("#191B21");
 const wxColour Outline("#383B45");
@@ -24,9 +24,38 @@ const wxColour Track("#393D49");
 const wxColour Fill("#95ADFF");
 const wxColour UnitInk("#AFB4C2");
 constexpr int ErrorHeight = 352;
-constexpr int DiagnosticTop = 116;
-constexpr int DiagnosticHeight = 160;
+constexpr int DiagnosticTop = 76;
+constexpr int DiagnosticHeight = 146;
 constexpr auto CompletionDisplayTime = std::chrono::milliseconds(250);
+
+wxString UpdateStage(const setup::Snapshot& state) {
+    if(state.detail=="等待 Windows 释放应用目录")return wxS("等待 Windows 释放应用目录");
+    if(state.detail=="正在读取已下载的安装包")
+        return wxS("正在读取已下载的更新包");
+    if(state.detail=="正在核对已安装的运行环境和本地缓存")return wxS("正在检查运行环境");
+    if(state.detail=="正在解包并检查应用与 WebView2")return wxS("正在解包并检查应用");
+    switch(state.phase) {
+    case setup::Phase::Checking: return wxS("正在检查安装位置");
+    case setup::Phase::Resolving: return wxS("正在确认更新版本");
+    case setup::Phase::Downloading: return wxS("正在下载更新包");
+    case setup::Phase::Verifying: return wxS("正在校验更新包");
+    case setup::Phase::PresetDownload: return state.transferring?wxS("正在下载运行环境"):wxS("正在准备运行环境");
+    case setup::Phase::Environment: return wxS("正在准备运行环境");
+    case setup::Phase::Installing: return wxS("正在安装更新");
+    case setup::Phase::Finalizing: return wxS("正在确认安装结果");
+    case setup::Phase::Complete: return wxS("正在启动应用");
+    default: return wxS("正在准备更新");
+    }
+}
+
+void DrawMessage(wxGraphicsContext& g,wxString text,double top,const wxColour& colour) {
+    constexpr std::size_t LineLength=34;
+    constexpr std::size_t MaxLines=3;
+    text.Replace("\r"," ");text.Replace("\n"," ");
+    if(text.size()>LineLength*MaxLines)text=text.Left(LineLength*MaxLines-1)+wxS("…");
+    for(std::size_t line=0;line<MaxLines&&line*LineLength<text.size();++line)
+        ui::Text(g,{text.Mid(line*LineLength,LineLength),{Padding,top+line*21.0},13,colour});
+}
 
 double DrawBaseline(wxGraphicsContext& g, const ui::Label& label, bool alignRight) {
     g.SetFont(ui::Font(label.size, label.bold), label.colour);
@@ -68,26 +97,26 @@ void SetupWindow::PaintCompactUpdate(wxGraphicsContext& g) {
         (snapshot_.phase == setup::Phase::Complete && inlineMessage_.empty());
     if (progress) {
         const double value = updateProgress_.Value();
-        const auto status = cancelling_ ? wxS("正在取消更新") : wxS("更新中");
-        DrawBaseline(g, {status, {ContentInset, LabelBaseline}, 21, ui::Ink, true}, false);
+        const auto status = cancelling_ ? wxString(wxS("正在取消更新")) : UpdateStage(snapshot_);
+        auto version=wxString::FromUTF8(setup::Brand().name);
+        if(!snapshot_.version.empty())version+=wxS("  v")+wxString::FromUTF8(snapshot_.version);
+        ui::Text(g,{version,{ContentInset,24},13,UnitInk});
+        DrawBaseline(g, {status, {ContentInset, LabelBaseline}, 18, ui::Ink, true}, false);
         const double unitLeft = DrawBaseline(g, {"%", {Width()-ContentInset, LabelBaseline}, 16, UnitInk}, true);
         const auto number = wxString::Format("%d", static_cast<int>(std::floor(value * 100)));
-        DrawBaseline(g, {number, {unitLeft - 2, LabelBaseline}, 36, ui::Ink}, true);
+        DrawBaseline(g, {number, {unitLeft - 2, LabelBaseline}, 28, ui::Ink}, true);
         DrawUpdateTrack(g, Width() - 2 * ContentInset, value);
         return;
     }
     const auto title = snapshot_.phase == setup::Phase::Complete ? wxS("更新已完成，启动应用失败") :
         snapshot_.phase == setup::Phase::Cancelled ? wxS("更新已取消") :
         snapshot_.phase == setup::Phase::RestartRequired ? wxS("需要重启电脑") : wxS("更新未完成");
-    ui::Text(g,{title,{Padding,91},18,ui::Ink,true});
+    ui::Text(g,{title,{Padding,31},18,ui::Ink,true});
     if (diagnosticText_->IsShown()) return;
-    auto reason = inlineMessage_.empty() ? wxString::FromUTF8(setup::diagnostics::Reason(snapshot_)) : inlineMessage_;
-    reason.Replace("\r"," "); reason.Replace("\n"," ");
-    constexpr std::size_t LineLength = 34;
-    constexpr std::size_t MaxLines = 4;
-    if (reason.size()>LineLength*MaxLines) reason=reason.Left(LineLength*MaxLines-1)+wxS("…");
-    for (std::size_t line=0;line<MaxLines&&line*LineLength<reason.size();++line)
-        ui::Text(g,{reason.Mid(line*LineLength,LineLength),{Padding,126+line*22.0},12,ui::Muted});
+    const auto reason = inlineMessage_.empty() ? wxString::FromUTF8(setup::diagnostics::Reason(snapshot_)) : inlineMessage_;
+    DrawMessage(g,reason,80,ui::Ink);
+    if(snapshot_.phase==setup::Phase::Failed)
+        DrawMessage(g,wxString::FromUTF8(setup::diagnostics::Advice(snapshot_)),150,ui::Muted);
 }
 
 void SetupWindow::LayoutUpdateControls() {
@@ -113,14 +142,15 @@ void SetupWindow::UpdateCompactControls() {
     if (GetClientSize() != size) SetClientSize(size);
     close_->Hide();
     minimize_->Hide();
-    path_->Hide(); browse_->Hide(); copy_->Hide();
+    path_->Hide(); browse_->Hide(); copy_->Show(failed);
+    canvas_->SetName(failed?wxString::FromUTF8(setup::diagnostics::Reason(snapshot_)):UpdateStage(snapshot_));
     primary_->Show(terminal); secondary_->Show(terminal);
     details_->Show(failed); logs_->Show(failed);
     if (!failed) diagnosticText_->Hide();
     primary_->Enable(terminal); secondary_->Enable(terminal);
     primary_->SetLabel(launchFailed?wxS("启动应用"):
         snapshot_.phase==setup::Phase::RestartRequired?wxS("重启选项"):wxS("重试"));
-    secondary_->SetLabel(wxS("关闭"));
+    secondary_->SetLabel(snapshot_.restoreOnClose?wxS("返回原版本"):wxS("关闭"));
     logs_->Enable(!snapshot_.logPath.empty());
     LayoutUpdateControls(); canvas_->Refresh(false);
 }
