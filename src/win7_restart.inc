@@ -46,18 +46,9 @@ void WarmRestartCache(FileWork& work, RestartSession& session) {
     SaveRestartSession(directory, session);
     const auto cached = directory / L"setup.exe";
     RequirePlainPath(cached);
-    BeginStage(work, Phase::Downloading);
-    std::error_code error;
-    if (selected.packageCache.empty() && fs::is_regular_file(cached, error) &&
-        fs::file_size(cached, error) == selected.release.size && HashFile(cached) == selected.release.sha256)
-        selected.packageCache = cached;
-    if (!selected.packageCache.empty()) StageCachedPackage(selected, selected.release, work);
-    else {
-        if (fs::space(work.staging).available < selected.release.size + 64 * MiB)
-            throw std::runtime_error("下载磁盘空间不足，稍后继续。");
-        DownloadPackage(selected.release, work);
-        VerifyDownload(selected.release, work);
-    }
+    if (selected.packageCache.empty()) selected.packageCache = cached;
+    selected.resumed = true;
+    PreparePackage(selected.release, work, &selected);
     work.packageLock.reset();
     if (!MoveFileExW((work.staging / L"setup.exe").c_str(), cached.c_str(),
         MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))

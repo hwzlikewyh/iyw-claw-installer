@@ -61,6 +61,12 @@ fs::path DefaultInstallRoot() {
         throw std::runtime_error("无法读取当前用户应用目录。");
     return fs::path(local.data()) / setup::Brand().nameW;
 }
+fs::path ApplicationCacheDirectory() {
+    std::array<wchar_t, MAX_PATH> local{};
+    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, local.data())))
+        throw std::runtime_error("无法读取当前用户缓存目录。");
+    return fs::path(local.data()) / Brand().identifierW / L"app-updates";
+}
 fs::path UserHome(){
     wchar_t path[MAX_PATH]{};
     if(FAILED(SHGetFolderPathW(nullptr,CSIDL_PROFILE,nullptr,SHGFP_TYPE_CURRENT,path)))
@@ -232,7 +238,7 @@ void LaunchFromDesktop(const fs::path& executable, bool restoreSession) {
     ComPtr<IShellDispatch2> shell;
     check(application.As(&shell));
     check(shell->ShellExecute(_bstr_t(executable.c_str()), _variant_t(restoreSession ? L"--restore-installer-session" : L""),
-        _variant_t(executable.parent_path().c_str()), _variant_t(L"open"), _variant_t(static_cast<long>(SW_SHOWNORMAL))));
+        _variant_t(executable.parent_path().parent_path().c_str()), _variant_t(L"open"), _variant_t(static_cast<long>(SW_SHOWNORMAL))));
 }
 void StartDesktopApp(const fs::path& executable, bool restoreSession) {
     if (IsUserAnAdmin()) {
@@ -240,7 +246,8 @@ void StartDesktopApp(const fs::path& executable, bool restoreSession) {
         return;
     }
     STARTUPINFOW start{}; start.cb = sizeof(start); PROCESS_INFORMATION process{};
-    const auto directory = executable.parent_path();
+    // 子进程可能在主程序退出后继续运行，工作目录不能占用待替换的 app。
+    const auto directory = executable.parent_path().parent_path();
     std::wstring command = L"\"" + executable.wstring() + L"\"";
     if (restoreSession) command += L" --restore-installer-session";
     const BOOL started = CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE, 0,

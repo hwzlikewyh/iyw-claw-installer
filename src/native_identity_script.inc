@@ -1,4 +1,5 @@
 R"ps($ErrorActionPreference = 'Stop'
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { exit 24 }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules')
 $request = $env:IYW_INSTALLER_IDENTITY_REQUEST | ConvertFrom-Json

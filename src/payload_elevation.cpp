@@ -73,6 +73,7 @@ std::optional<int> ElevateInteractiveWizard() {
 }
 bool DirectNeedsElevation(const fs::path& root) {
     try {
+        RequirePlainPath(root/"installer/direct-current.json");
         ProbeDirectory(root);ProbeDirectory(root/"staging");
         if(fs::exists(root/"app")) {
             ProbeDirectory(root/"app");

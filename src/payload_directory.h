@@ -28,7 +28,7 @@ inline DWORD TryMoveAppDirectory(const fs::path& from, const fs::path& to, FileW
             return ERROR_SUCCESS;
         }
         const auto error = GetLastError();
-        const auto access = error == ERROR_ACCESS_DENIED ? AppDirectoryDeleteAccess(from) : ERROR_SUCCESS;
+        const auto access = DirectoryBusy(error) ? AppDirectoryDeleteAccess(from) : ERROR_SUCCESS;
         if (work && attempt == 1) {
             work->progress.detail = "等待 Windows 释放应用目录";
             work->progress.events.push_back(work->progress.detail + "，win32_error=" + std::to_string(error) +

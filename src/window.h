@@ -28,7 +28,7 @@ private:
     void PaintProgress(wxGraphicsContext& graphics);
     void PaintStageList(wxGraphicsContext& graphics);
     static constexpr int UpdateWidth = 448;
-    static constexpr int UpdateHeight = 132;
+    static constexpr int UpdateHeight = 144;
     void ShapeUpdateWindow();
 #ifdef _WIN32
     wxSize updateShapeSize_;
@@ -104,6 +104,9 @@ private:
     wxString system_;
     wxString inlineMessage_;
     wxString installedVersion_;
+#ifdef _WIN32
+    setup::fs::path resolvedLocation_;
+#endif
     wxPoint dragOffset_;
     std::chrono::steady_clock::time_point lastFrame_;
     std::chrono::steady_clock::time_point transitionClock_;

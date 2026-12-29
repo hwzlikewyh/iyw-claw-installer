@@ -45,7 +45,7 @@ void VerifyDownload(const Release& release,FileWork& work){
         crypto_hash_sha256_update(&sha,bytes.data(),count);crypto_generichash_update(&blake,bytes.data(),count);Advance(work,count);
     }
     unsigned char hash[32];crypto_hash_sha256_final(&sha,hash);char hex[65];sodium_bin2hex(hex,sizeof(hex),hash,sizeof(hash));
-    if(!file.eof()||work.progress.phaseDone!=release.size||hex!=release.sha256)throw std::runtime_error("安装包 SHA-256 不匹配。");
+    if(!file.eof()||work.progress.phaseDone!=release.size||hex!=release.sha256)throw PackageDigestMismatch("安装包 SHA-256 不匹配。");
     std::array<unsigned char,64> digest{};crypto_generichash_final(&blake,digest.data(),digest.size());
     CheckSignature(release,digest);work.progress.events.push_back("SHA-256 与应用发布签名均通过。");
 }

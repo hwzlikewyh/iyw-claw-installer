@@ -7,6 +7,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <fstream>
+#include <cstdlib>
 #include <stdexcept>
 #ifdef __APPLE__
 #include <sys/sysctl.h>
@@ -21,6 +22,15 @@ fs::path UserHome(){
     struct passwd user{},*result=nullptr;std::vector<char> buffer(16384);
     if(getpwuid_r(getuid(),&user,buffer.data(),buffer.size(),&result)||!result||!user.pw_dir)
         throw std::runtime_error("无法读取系统用户目录。");return fs::path(user.pw_dir);
+}
+fs::path ApplicationCacheDirectory() {
+#ifdef __APPLE__
+    const auto base = UserHome()/"Library/Caches";
+#else
+    const auto* xdg = std::getenv("XDG_CACHE_HOME");
+    const auto base = xdg && fs::path(xdg).is_absolute() ? fs::path(xdg) : UserHome()/".cache";
+#endif
+    return base / Brand().identifier / "app-updates";
 }
 Platform CurrentPlatform(){
     struct utsname system{};if(uname(&system))throw std::runtime_error("无法读取系统架构。");

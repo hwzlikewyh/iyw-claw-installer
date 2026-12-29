@@ -5,6 +5,7 @@
 #include <wrl.h>
 #include <wrl/wrappers/corewrappers.h>
 #include <future>
+#include <sstream>
 #include <stdexcept>
 
 namespace setup::native_share {
@@ -14,9 +15,16 @@ using Microsoft::WRL::Wrappers::HStringReference;
 using Manager = ABI::Windows::Management::Deployment::IPackageManager;
 using Package = ABI::Windows::ApplicationModel::IPackage;
 
-inline void Check(HRESULT status) {
-    if (FAILED(status))
-        throw std::runtime_error("注销 Windows 分享入口失败，系统错误：" + std::to_string(status));
+struct IdentityError : std::runtime_error {
+    HRESULT code;
+    IdentityError(HRESULT status, const std::string& message) : std::runtime_error(message), code(status) {}
+};
+
+inline void Check(HRESULT status, const char* action = "处理 Windows 应用身份失败") {
+    if (SUCCEEDED(status)) return;
+    std::ostringstream text;
+    text << action << "，系统错误：0x" << std::uppercase << std::hex << static_cast<unsigned long>(status);
+    throw IdentityError(status, text.str());
 }
 
 inline bool MatchesLocation(const fs::path& location, const fs::path& expected) {
@@ -27,17 +35,26 @@ inline bool MatchesLocation(const fs::path& location, const fs::path& expected) 
     return CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE) == CSTR_EQUAL;
 }
 
-inline bool IsInstallLocation(Package* package, const fs::path& app) {
-    ComPtr<ABI::Windows::ApplicationModel::IPackage7> external;
-    ComPtr<ABI::Windows::Storage::IStorageFolder> folder;
+inline fs::path FolderPath(const ComPtr<ABI::Windows::Storage::IStorageFolder>& folder) {
     ComPtr<ABI::Windows::Storage::IStorageItem> item;
-    Check(package->QueryInterface(IID_PPV_ARGS(&external)));
-    Check(external->get_EffectiveLocation(&folder));
     if (!folder) throw std::runtime_error("Windows 未能确认分享入口的安装位置。");
     Check(folder.As(&item));
     HString path;
     Check(item->get_Path(path.GetAddressOf()));
-    const fs::path location(path.GetRawBuffer(nullptr));
+    return fs::path(path.GetRawBuffer(nullptr));
+}
+
+inline fs::path EffectivePath(Package* package) {
+    ComPtr<ABI::Windows::ApplicationModel::IPackage8> external;
+    Check(package->QueryInterface(IID_PPV_ARGS(&external)));
+    HString path;
+    Check(external->get_EffectiveExternalPath(path.GetAddressOf()));
+    if (path.Length() == 0) throw std::runtime_error("无法读取 Windows 应用身份的外部位置。");
+    return fs::path(path.GetRawBuffer(nullptr));
+}
+
+inline bool IsInstallLocation(Package* package, const fs::path& app) {
+    const auto location = EffectivePath(package);
     return MatchesLocation(location, app) || MatchesLocation(location, app / L"native-share");
 }
 
@@ -64,11 +81,10 @@ inline std::vector<std::wstring> OwnedRegistrations(Manager* manager, HSTRING fa
     return names;
 }
 
-inline void RemoveRegistration(Manager* manager, const std::wstring& name) {
-    ComPtr<__FIAsyncOperationWithProgress_2_Windows__CManagement__CDeployment__CDeploymentResult_Windows__CManagement__CDeployment__CDeploymentProgress> removal;
-    Check(manager->RemovePackageAsync(HStringReference(name.c_str()).Get(), &removal));
+using Deployment = __FIAsyncOperationWithProgress_2_Windows__CManagement__CDeployment__CDeploymentResult_Windows__CManagement__CDeployment__CDeploymentProgress;
+inline void WaitDeployment(const ComPtr<Deployment>& operation, const char* action) {
     ComPtr<ABI::Windows::Foundation::IAsyncInfo> info;
-    Check(removal.As(&info));
+    Check(operation.As(&info));
     ABI::Windows::Foundation::AsyncStatus status;
     constexpr DWORD pollMs = 100;
     constexpr ULONGLONG timeoutMs = 120000;
@@ -76,15 +92,25 @@ inline void RemoveRegistration(Manager* manager, const std::wstring& name) {
     for (;;) {
         Check(info->get_Status(&status));
         if (status != ABI::Windows::Foundation::AsyncStatus::Started) break;
-        if (GetTickCount64() - started >= timeoutMs)
-            throw std::runtime_error("等待 Windows 注销分享入口超时，应用文件已保留。请稍后重试。");
+        if (GetTickCount64() - started >= timeoutMs) {
+            info->Cancel();
+            throw std::runtime_error(std::string(action) + "，等待 Windows 包管理服务响应超时。请稍后重试。");
+        }
         Sleep(pollMs);
     }
     ComPtr<ABI::Windows::Management::Deployment::IDeploymentResult> result;
-    Check(removal->GetResults(&result));
+    const auto outcome = operation->GetResults(&result);
     HRESULT error = S_OK;
-    Check(result->get_ExtendedErrorCode(&error));
-    Check(error);
+    if (result) Check(result->get_ExtendedErrorCode(&error));
+    Check(error, action);
+    Check(outcome, action);
+    if (!result) Check(E_UNEXPECTED, action);
+}
+
+inline void RemoveRegistration(Manager* manager, const std::wstring& name) {
+    ComPtr<Deployment> removal;
+    Check(manager->RemovePackageAsync(HStringReference(name.c_str()).Get(), &removal));
+    WaitDeployment(removal, "注销 Windows 分享入口失败");
 }
 
 inline void Unregister(const fs::path& app) {

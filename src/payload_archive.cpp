@@ -60,12 +60,19 @@ fs::path PayloadRelative(const std::string& value) {
     return path;
 }
 void RequirePlainPath(const fs::path& path) {
-    const auto absolute=fs::absolute(path).lexically_normal();fs::path current;
-    for(const auto& part:absolute) {
-        current/=part;const auto attrs=GetFileAttributesW(current.c_str());
-        if(attrs!=INVALID_FILE_ATTRIBUTES&&(attrs&FILE_ATTRIBUTE_REPARSE_POINT))throw std::runtime_error("安装目录不允许符号链接或联接点。");
-        if(attrs==INVALID_FILE_ATTRIBUTES&&GetLastError()!=ERROR_FILE_NOT_FOUND&&GetLastError()!=ERROR_PATH_NOT_FOUND)
-            throw std::runtime_error("无法验证安装目录权限。");
+    const auto absolute=fs::absolute(path).lexically_normal();
+    // 单独查询盘符会检查该盘的进程工作目录。直接从绝对根路径开始。
+    auto current=absolute.root_path();
+    for(const auto& part:absolute.relative_path()) {
+        current/=part;
+        const auto attrs=GetFileAttributesW(current.c_str());
+        if(attrs==INVALID_FILE_ATTRIBUTES) {
+            const auto error=GetLastError();
+            if(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND)continue;
+            throw std::runtime_error("无法验证路径权限："+current.u8string()+"，win32_error="+std::to_string(error));
+        }
+        if(attrs&FILE_ATTRIBUTE_REPARSE_POINT)
+            throw std::runtime_error("路径包含链接或重定向目录："+current.u8string()+"。请使用本机普通文件夹。");
     }
 }
 void ExtractPayload(FileWork& work, const fs::path& root) {

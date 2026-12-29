@@ -1,7 +1,7 @@
 #include "payload.h"
 #include "windows_support.h"
 #include "command.h"
-#include "native_share_uninstall.h"
+#include "native_identity.h"
 #include <shlobj.h>
 #include <propkey.h>
 #include <propsys.h>
@@ -28,24 +28,60 @@ std::optional<std::wstring> ReadValue(const std::wstring& key,const std::wstring
     return std::wstring(value);
 }
 std::wstring Read(const std::wstring& key,const std::wstring& name){return ReadValue(key,name).value_or(L"");}
-fs::path UserFolder(int id){wchar_t path[MAX_PATH]{};if(FAILED(SHGetFolderPathW(nullptr,id,nullptr,SHGFP_TYPE_CURRENT,path)))throw std::runtime_error("无法读取快捷方式目录。");return path;}
 fs::path PowerShell(){
     wchar_t windows[MAX_PATH]{};const auto size=GetWindowsDirectoryW(windows,MAX_PATH);
     if(!size||size>=MAX_PATH)throw std::runtime_error("无法定位 Windows PowerShell。");
     BOOL wow64=FALSE;IsWow64Process(GetCurrentProcess(),&wow64);
     return fs::path(windows)/(wow64?L"Sysnative":L"System32")/L"WindowsPowerShell/v1.0/powershell.exe";
 }
-std::vector<fs::path> Shortcuts(){return {UserFolder(CSIDL_DESKTOPDIRECTORY)/(setup::Brand().nameW + L".lnk"),UserFolder(CSIDL_PROGRAMS)/setup::Brand().nameW/(setup::Brand().nameW + L".lnk")};}
+constexpr std::array<int,2> ShortcutFolders{CSIDL_DESKTOPDIRECTORY,CSIDL_PROGRAMS};
+using ShortcutTargets=std::array<fs::path,ShortcutFolders.size()>;
+void SkipShortcut(Snapshot& state,std::size_t index,const std::string& reason) {
+    const auto label=ShortcutFolders[index]==CSIDL_DESKTOPDIRECTORY?"桌面":"开始菜单";
+    state.events.push_back(std::string("已跳过")+label+"快捷方式，"+reason);
+}
+fs::path ShortcutTarget(std::size_t index) {
+    wchar_t path[MAX_PATH]{};
+    const auto folder=ShortcutFolders[index];
+    if(FAILED(SHGetFolderPathW(nullptr,folder,nullptr,SHGFP_TYPE_CURRENT,path))||!fs::path(path).is_absolute())
+        throw std::runtime_error("无法读取系统快捷方式目录。");
+    auto target=fs::path(path);
+    if(folder==CSIDL_PROGRAMS)target/=Brand().nameW;
+    target/=Brand().nameW+L".lnk";
+    RequirePlainPath(target);
+    if(fs::exists(target)&&(!fs::is_regular_file(target)||fs::hard_link_count(target)!=1))
+        throw std::runtime_error("已有快捷方式不是独立的普通文件。");
+    return target;
+}
 std::vector<std::pair<std::wstring,std::wstring>> Values(){return {{setup::Brand().installKey.c_str(),L"InstallRoot"},{setup::Brand().installKey.c_str(),L""},{setup::Brand().uninstallKey.c_str(),L"DisplayName"},{setup::Brand().uninstallKey.c_str(),L"DisplayVersion"},{setup::Brand().uninstallKey.c_str(),L"Publisher"},{setup::Brand().uninstallKey.c_str(),L"InstallLocation"},{setup::Brand().uninstallKey.c_str(),L"UninstallString"},{setup::Brand().uninstallKey.c_str(),L"DisplayIcon"},{L"Software\\Classes\\" + setup::Brand().schemeW,L""},{L"Software\\Classes\\" + setup::Brand().schemeW,L"URL Protocol"},{L"Software\\Classes\\" + setup::Brand().schemeW + L"\\shell\\open\\command",L""}};}
-void BackupRegistration(FileWork& work){
-    const auto path=work.deployment/"registration.json";if(fs::exists(path))return;
+ShortcutTargets BackupRegistration(FileWork& work){
+    const auto path=work.deployment/"registration.json";
+    RequirePlainPath(path);
+    if(fs::exists(path))throw std::runtime_error("安装注册备份已存在，请重新运行安装向导。");
     Json values=Json::array();for(const auto& entry:Values()){
         const auto value=ReadValue(entry.first,entry.second);
         values.push_back({{"exists",value.has_value()},{"value",value?Json(fs::path(*value).u8string()):Json(nullptr)}});
     }
-    unsigned index=0;Json shortcuts=Json::array();
-    for(const auto& target:Shortcuts()){RequirePlainPath(target);const bool exists=fs::is_regular_file(target);shortcuts.push_back(exists);if(exists)fs::copy_file(target,work.deployment/("shortcut-"+std::to_string(index)+".lnk"));++index;}
-    WriteDurableJSON(path,{{"values",values},{"shortcuts",shortcuts}});
+    ShortcutTargets targets;
+    Json shortcuts=Json::array(),paths=Json::array();
+    for(std::size_t index=0;index<targets.size();++index){
+        const auto backup=work.deployment/("shortcut-"+std::to_string(index)+".lnk");
+        RequirePlainPath(backup);
+        try {
+            const auto target=ShortcutTarget(index);
+            const bool exists=fs::is_regular_file(target);
+            if(exists)fs::copy_file(target,backup);
+            targets[index]=target;
+            shortcuts.push_back(exists);
+        } catch(const std::runtime_error& error) {
+            // null 表示未接管。不能记为 false，否则回滚会误删已有快捷方式。
+            shortcuts.push_back(nullptr);
+            SkipShortcut(work.progress,index,error.what());
+        }
+        paths.push_back(targets[index].u8string());
+    }
+    WriteDurableJSON(path,{{"values",values},{"shortcuts",shortcuts},{"paths",paths}});
+    return targets;
 }
 fs::path InstallDirectWizard(FileWork& work){
     const auto source=CurrentInstaller();
@@ -66,12 +102,13 @@ fs::path InstallDirectWizard(FileWork& work){
 }
 void Shortcut(const fs::path& path,const fs::path& executable,const fs::path& icon){
     RequirePlainPath(path);fs::create_directories(path.parent_path());
+    RequirePlainPath(path);
     IShellLinkW* rawLink=nullptr;
     if(FAILED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&rawLink))))
         throw std::runtime_error("无法创建快捷方式。");
     std::unique_ptr<IShellLinkW,ComRelease<IShellLinkW>> link(rawLink);
     if(FAILED(link->SetPath(executable.c_str()))||
-       FAILED(link->SetWorkingDirectory(executable.parent_path().c_str()))||
+       FAILED(link->SetWorkingDirectory(executable.parent_path().parent_path().c_str()))||
        FAILED(link->SetIconLocation(icon.c_str(),0)))
         throw std::runtime_error("无法设置快捷方式目标或图标。");
     IPropertyStore* rawProperties=nullptr;
@@ -126,10 +163,11 @@ bool RestoreShellResources(FileWork& work){
     }
     return true;
 }
-constexpr char RegisterMainIdentity[]=
+constexpr char RegisterLegacyIdentity[]=
 #include "native_identity_script.inc"
 ;
 std::string IdentityFailure(const fs::path& log,int code){
+    if(code==24)return "PowerShell 受限语言模式（ConstrainedLanguage）无法处理旧版分享入口。";
     constexpr std::size_t MaxErrorBytes=8192;
     std::ifstream errors(fs::path(log.wstring()+L".stderr"),std::ios::binary);
     std::string detail(MaxErrorBytes,'\0');errors.read(detail.data(),detail.size());
@@ -138,7 +176,7 @@ std::string IdentityFailure(const fs::path& log,int code){
     return "Windows 主程序身份修复或启动检查失败。退出码："+std::to_string(code)+
         "；日志："+log.filename().u8string()+".stderr"+(detail.empty()?"":"\n"+detail);
 }
-int RunMainIdentity(FileWork& work,const fs::path& log,bool restore){
+int RunLegacyIdentity(FileWork& work,const fs::path& log,bool restore){
     if(work.staging.empty())work.staging=CreateStaging();
     const auto app=work.progress.destination/"app",state=work.deployment/"native-identity.json";
     RequirePlainPath(app);RequirePlainPath(state);RequirePlainPath(fs::path(state.wstring()+L".new"));
@@ -146,7 +184,7 @@ int RunMainIdentity(FileWork& work,const fs::path& log,bool restore){
     const auto shell=PowerShell();
     const auto windows=shell.parent_path().parent_path().parent_path().parent_path();
     const Json request={{"app",app.u8string()},{"state",state.u8string()},{"restore",restore}};
-    return RunIdentityCommand({shell,{"-NoLogo","-NoProfile","-NonInteractive","-Command",RegisterMainIdentity},log,180,windows},request.dump());
+    return RunIdentityCommand({shell,{"-NoLogo","-NoProfile","-NonInteractive","-Command",RegisterLegacyIdentity},log,180,windows},request.dump());
 }
 void RegisterNativeShare(FileWork& work){
     if(Brand().id!="iyw")return;
@@ -157,16 +195,20 @@ void RegisterNativeShare(FileWork& work){
         RequirePlainPath(package);
         if(!required&&!fs::is_regular_file(package))return;
         constexpr int unsupportedIdentity=23;
-        const auto code=RunMainIdentity(work,log,false);
+        if(NativeWindowsVersion().dwBuildNumber<native_share::ExternalIdentityBuild){
+            work.progress.events.push_back("此 Windows 版本不支持系统分享身份，已跳过。");return;
+        }
+        if(required){native_share::UseNativeIdentity(work,false);return;}
+        const auto code=RunLegacyIdentity(work,log,false);
         if(code==unsupportedIdentity){work.progress.events.push_back("此 Windows 版本不支持系统分享身份，已跳过。");return;}
-        if(required&&code!=0)throw std::runtime_error(IdentityFailure(log,code));
-        work.progress.events.push_back(code==0?"系统分享入口已为当前用户注册。":"系统分享入口暂未注册，应用启动时会自动检查并重试。注册退出码="+std::to_string(code));
+        work.progress.events.push_back(code==0?"系统分享入口已为当前用户注册。":
+            code==24?"PowerShell 受限，已跳过旧版可选分享入口。":"系统分享入口暂未注册，应用启动时会自动检查并重试。注册退出码="+std::to_string(code));
     }catch(const std::exception& error){if(required)throw;work.progress.events.push_back(std::string("系统分享入口暂未注册，应用启动时会自动检查并重试：")+error.what());}
 }
 }
 fs::path CurrentInstaller(){wchar_t path[32768]{};const auto size=GetModuleFileNameW(nullptr,path,32768);if(!size||size>=32768)throw std::runtime_error("无法定位安装向导。");return fs::path(path);}
 void RegisterDirectInstall(const Release& release,FileWork& work){
-    BackupRegistration(work);
+    const auto targets=BackupRegistration(work);
     const auto root=work.progress.destination;const auto exe=root/"app/iyw-claw.exe";
     const auto uninstall=InstallDirectWizard(work);
     Set(setup::Brand().installKey.c_str(),L"InstallRoot",root.wstring());Set(setup::Brand().installKey.c_str(),L"",root.wstring());
@@ -178,9 +220,15 @@ void RegisterDirectInstall(const Release& release,FileWork& work){
     Set(L"Software\\Classes\\" + setup::Brand().schemeW,L"",L"URL:"+setup::Brand().nameW);Set(L"Software\\Classes\\" + setup::Brand().schemeW,L"URL Protocol",L"");
     Set(L"Software\\Classes\\" + setup::Brand().schemeW + L"\\shell\\open\\command",L"",L"\""+exe.wstring()+L"\" \"%1\"");
     const auto status=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
-    if(FAILED(status))throw std::runtime_error("无法初始化快捷方式服务。");
-    try{for(const auto& target:Shortcuts())Shortcut(target,exe,icon);}catch(...){CoUninitialize();throw;}
-    CoUninitialize();
+    for(std::size_t index=0;index<targets.size();++index){
+        if(targets[index].empty())continue;
+        try {
+            if(FAILED(status))throw std::runtime_error("无法初始化快捷方式服务。");
+            if(ShortcutTarget(index)!=targets[index])throw std::runtime_error("系统目录已变更。");
+            Shortcut(targets[index],exe,icon);
+        } catch(const std::runtime_error& error) {SkipShortcut(work.progress,index,error.what());}
+    }
+    if(SUCCEEDED(status))CoUninitialize();
     RegisterNativeShare(work);
 }
 void RestoreDirectRegistration(FileWork& work){
@@ -193,16 +241,24 @@ void RestoreDirectRegistration(FileWork& work){
         if(item.at("exists").get<bool>())Set(names[i].first,names[i].second,fs::u8path(item.at("value").get<std::string>()).wstring());
         else{auto key=OpenKey(names[i].first);const auto status=RegDeleteValueW(key.get(),names[i].second.c_str());
             if(status!=ERROR_SUCCESS&&status!=ERROR_FILE_NOT_FOUND)throw std::runtime_error("恢复安装注册信息失败。");}}
-    unsigned index=0;for(const auto& target:Shortcuts()){
-        RequirePlainPath(target);const auto backup=work.deployment/("shortcut-"+std::to_string(index)+".lnk");RequirePlainPath(backup);
-        if(saved.at("shortcuts").at(index).get<bool>())fs::copy_file(backup,target,fs::copy_options::overwrite_existing);
-        else fs::remove(target);++index;
+    for(std::size_t index=0;index<ShortcutFolders.size();++index){
+        const auto& existed=saved.at("shortcuts").at(index);
+        if(existed.is_null())continue;
+        const auto backup=work.deployment/("shortcut-"+std::to_string(index)+".lnk");
+        RequirePlainPath(backup);
+        try {
+            const auto target=ShortcutTarget(index);
+            if(saved.contains("paths")&&saved.at("paths").at(index)!=target.u8string())
+                throw std::runtime_error("系统快捷方式目录已变更，已保留当前文件。");
+            if(existed.get<bool>())fs::copy_file(backup,target,fs::copy_options::overwrite_existing);
+            else fs::remove(target);
+        } catch(const std::runtime_error& error) {SkipShortcut(work.progress,index,error.what());}
     }
     if(fs::exists(work.deployment/"native-identity.json")){
         try{
             if(work.staging.empty())work.staging=CreateStaging();
             const auto log=work.staging/"native-share-restore.log";
-            const auto code=RunMainIdentity(work,log,true);
+            const auto code=native_share::UseNativeIdentity(work,true)?0:RunLegacyIdentity(work,log,true);
             if(code!=0)throw std::runtime_error(IdentityFailure(log,code));
             work.progress.events.push_back("原 Windows 应用身份已恢复。");
         }catch(const std::exception& error){
@@ -223,7 +279,10 @@ void UninstallDirect(const fs::path& root){
         for(const auto& entry:fs::recursive_directory_iterator(root/"app"))RequirePlainPath(entry.path());
         fs::remove_all(root/"app");
     }
-    for(const auto& path:Shortcuts()){RequirePlainPath(path);fs::remove(path);}
+    for(std::size_t index=0;index<ShortcutFolders.size();++index){
+        try {fs::remove(ShortcutTarget(index));}
+        catch(const std::runtime_error& error) {SkipShortcut(state,index,error.what());}
+    }
     RegDeleteTreeW(HKEY_CURRENT_USER,setup::Brand().uninstallKey.c_str());RegDeleteTreeW(HKEY_CURRENT_USER,(L"Software\\Classes\\" + setup::Brand().schemeW).c_str());
     auto key=OpenKey(setup::Brand().installKey.c_str());RegDeleteValueW(key.get(),L"InstallRoot");RegDeleteValueW(key.get(),L"");
     // 保留当前运行的安装向导和用户环境，用户可再次安装；不递归删除安装根目录。
