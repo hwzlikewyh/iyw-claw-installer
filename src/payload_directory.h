@@ -4,6 +4,26 @@
 #include <stdexcept>
 
 namespace setup {
+inline void RemoveOwnedTree(const fs::path& path) {
+    RequirePlainPath(path);
+    if(!fs::exists(path))return;
+    for(const auto& entry:fs::recursive_directory_iterator(path))RequirePlainPath(entry.path());
+    fs::remove_all(path);
+}
+
+inline void DiscardUncommittedPayload(FileWork& work) {
+    // 退出超时或取消发生在写事务前，仅回收本次创建的解包目录。
+    if(work.installerStarted||fs::exists(work.deployment/"selection.json"))return;
+    const auto expected=work.progress.destination/"staging"/("direct-"+work.staging.filename().u8string());
+    if(work.deployment!=expected)return;
+    try {
+        RemoveOwnedTree(expected/"incoming");
+        if(fs::is_empty(expected))fs::remove(expected);
+    } catch(const std::exception&) {
+        work.progress.events.push_back("暂时无法回收本次解包文件，已保留在暂存目录。");
+    }
+}
+
 inline bool DirectoryBusy(DWORD error) {
     return error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION ||
         error == ERROR_LOCK_VIOLATION;

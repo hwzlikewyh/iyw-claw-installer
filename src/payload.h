@@ -20,7 +20,7 @@ void PrepareDirectPayload(const Release& release, FileWork& work);
 void FinishDirectInstall(FileWork& work, bool success);
 void PrepareDirectEnvironment(const Release& release, FileWork& work, bool beforeExit = false);
 void RegisterDirectInstall(const Release& release, FileWork& work);
-void StopInstalledProcesses(const fs::path& root);
+void StopInstalledProcesses(FileWork& work);
 void EnsureWebView(FileWork& work);
 void RecoverDirectInstall(FileWork& work);
 void PrepareDirectUninstall(FileWork& work);

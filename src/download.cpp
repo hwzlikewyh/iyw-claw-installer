@@ -222,8 +222,9 @@ void PreparePackage(const Release& release, FileWork& work, const UpdateRequest*
     if(fs::space(work.staging).available<release.size+64*MiB)
         throw std::runtime_error("临时下载目录空间不足。");
     const auto supplied=request?request->packageCache:fs::path{};
-    if(request&&request->workerMode) {
-        if(!StageCachedPackage(supplied,release,work))throw std::runtime_error("权限助手无法复核已暂存的安装包。");
+    if(request&&(request->workerMode||release.url.empty())) {
+        // 随附的 GPUI 包已在本地，校验原包即可，无需再向全局缓存写入一份。
+        if(!StageCachedPackage(supplied,release,work))throw std::runtime_error("无法复核本地安装包，请重新解压后重试。");
         return;
     }
     const auto target=PackagePath(release,work);

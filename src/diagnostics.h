@@ -19,7 +19,10 @@ inline const std::array<const char*, 3>* Match(const std::string& detail) {
         {"安装目录不允许符号链接或联接点", "安装位置或系统快捷方式目录包含链接。", "使用新版安装向导重试，安装位置请选择本机普通文件夹。"},
         {"win32_error=32", "Windows 仍在使用应用目录。", "关闭正在使用此目录的终端或其他程序，再点击重试。"},
         {"win32_error=33", "应用目录中的文件仍被锁定。", "关闭正在使用此目录的终端或其他程序，再点击重试。"},
-        {"应用仍在运行", "应用尚未完全退出。", "请保存工作，从应用菜单退出后再点击重试。"},
+        {"旧版后台仍在运行", "", "请保存任务，从系统托盘退出应用。若后台仍在运行，请重启电脑，登录后先运行安装向导。"},
+        {"应用仍在运行", "", "请保存任务，右键点击任务栏右侧的应用图标，选择“退出”，然后点击重试。"},
+        {"相关进程仍在运行", "", "请保存任务，退出仍在使用应用的工具或终端，然后点击重试。"},
+        {"应用进程重新启动", "", "请从系统托盘退出应用，等待更新完成后再打开。"},
         {"being used by another process", "应用目录仍被进程占用，暂时无法替换。", "退出占用安装目录的程序或终端，再点击返回设置并重试；仍失败时保留日志反馈。"},
         {"更新调用方", "原更新进程已退出或不再匹配本次更新。", "点击返回设置并重试，由安装向导重新校验缓存并完成更新。"},
         {"symbolic link or junction", "后台进程的目录链接未通过安装器检查。", "重启电脑后先不要打开应用，再重试；若仍失败，请复制诊断信息反馈。"},
@@ -53,7 +56,7 @@ inline const std::array<const char*, 3>* Match(const std::string& detail) {
 }
 inline std::string Reason(const Snapshot& state) {
     const auto rule = Match(state.detail);
-    return rule ? (*rule)[1] : state.detail;
+    return rule && (*rule)[1][0] ? (*rule)[1] : state.detail;
 }
 inline std::string Advice(const Snapshot& state) {
     if (state.phase == Phase::RestartRequired) return state.restartRegistered ?

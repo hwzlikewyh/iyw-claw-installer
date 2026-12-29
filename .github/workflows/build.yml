@@ -6,6 +6,9 @@ on:
         description: Optional existing beta release ID of the common PC package
         type: string
         required: false
+      gpui_release:
+        description: Published GPUI test tag to rebuild only its Windows wizard
+        type: string
       sign_windows:
         description: Sign Windows packages on the signing runner available to this repository
         type: boolean
@@ -25,10 +28,11 @@ jobs:
   brands:
     runs-on: ubuntu-22.04
     outputs:
-      ids: ${{ steps.list.outputs.ids }}
+      ids: ${{ inputs.gpui_release && '["iyw"]' || steps.list.outputs.ids }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - id: list
+        if: ${{ !inputs.gpui_release }}
         run: python scripts/list-brands.py >> "$GITHUB_OUTPUT"
   windows:
     needs: brands
@@ -36,13 +40,30 @@ jobs:
       fail-fast: false
       matrix:
         brand: ${{ fromJSON(needs.brands.outputs.ids) }}
-    runs-on: [self-hosted, Windows, X64, iyw-signing]
+    runs-on: ${{ fromJSON(inputs.gpui_release && '["windows-2022"]' || '["self-hosted","Windows","X64","iyw-signing"]') }}
     timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: inputs.gpui_release
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Bind wizard to the published GPUI payload
+        if: inputs.gpui_release
+        env:
+          GPUI_RELEASE: ${{ inputs.gpui_release }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:IYW_CANDIDATE_RELEASE_ID -or $env:GPUI_RELEASE -cnotmatch '^test-\d+\.\d+\.\d+-gpui-[a-f0-9]{12}$') { throw 'Expected one GPUI test tag' }
+          $release = gh api "repos/hwzlikewyh/iyw-claw/releases/tags/$env:GPUI_RELEASE" | ConvertFrom-Json
+          if ($LASTEXITCODE -or $release.draft -or !$release.prerelease -or $release.target_commitish -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid GPUI release' }
+          $version = $env:GPUI_RELEASE.Split('-')[1]
+          if ($release.tag_name -cne "test-$version-gpui-$($release.target_commitish.Substring(0,12))") { throw 'GPUI source mismatch' }
+          "IYW_GPUI_SOURCE=$($release.target_commitish)" >> $env:GITHUB_ENV
+          "IYW_GPUI_VERSION=$version" >> $env:GITHUB_ENV
       - name: Check runner Python
         run: python -c "import sys; assert sys.version_info[:2] == (3, 12), 'Python 3.12 is required on the Windows runner'"
       - name: Prepare installer branding
@@ -56,6 +77,7 @@ jobs:
       - name: Package and inspect
         run: python scripts/package.py windows
       - name: Launch welcome window
+        if: ${{ !inputs.gpui_release }}
         shell: pwsh
         run: |
           $app = Start-Process -FilePath "./build-Win32/bin/$($env:IYW_BRAND_NAME)安装向导.exe" -PassThru -WindowStyle Hidden
@@ -66,6 +88,11 @@ jobs:
           $app.CloseMainWindow() | Out-Null
           if (-not $app.WaitForExit(5000)) { throw 'Window did not close' }
           if ($app.ExitCode -ne 0) { throw 'Installer exited with an error' }
+      - name: Verify GPUI package binding before signing
+        if: inputs.gpui_release
+        run: |
+          $info = (& "./build-Win32/bin/$($env:IYW_BRAND_NAME)安装向导.exe" --capabilities | Out-String) | ConvertFrom-Json
+          if ($LASTEXITCODE -or $info.gpui_source -cne $env:IYW_GPUI_SOURCE -or $info.gpui_version -cne $env:IYW_GPUI_VERSION -or $info.gpui_update_parent -ne 1) { throw 'GPUI installer binding mismatch' }
       - id: signing_input
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -176,6 +203,7 @@ jobs:
         run: |
           "下载已签名的 [windows-universal-$env:IYW_BRAND_ID]($env:ARTIFACT_URL)，解压后运行 $env:IYW_ARTIFACT_PREFIX-windows.exe。" | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
   macos:
+    if: ${{ !inputs.gpui_release }}
     needs: brands
     strategy:
       fail-fast: false
@@ -220,6 +248,7 @@ jobs:
           path: ${{ env.IYW_PACKAGE_DIR }}/*
           if-no-files-found: error
   linux:
+    if: ${{ !inputs.gpui_release }}
     needs: brands
     strategy:
       fail-fast: false

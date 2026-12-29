@@ -271,7 +271,7 @@ void UninstallDirect(const fs::path& root){
     if(DirectNeedsElevation(root)){UninstallDirectElevated(root);return;}
     RequirePlainPath(root);InstallJob job;Snapshot state;state.destination=root;
     FileWork work{job,{},state,std::chrono::steady_clock::now(),{}};
-    PrepareDirectUninstall(work);StopInstalledProcesses(root);
+    PrepareDirectUninstall(work);StopInstalledProcesses(work);
     const bool hasMain=fs::is_regular_file(root/"app/iyw-claw.exe");
     if(hasMain)VerifySignature(root/"app/iyw-claw.exe");
     if(Brand().id=="iyw")native_share::Unregister(root/"app");

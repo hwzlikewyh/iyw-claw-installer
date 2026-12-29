@@ -29,6 +29,8 @@ constexpr int DiagnosticHeight = 146;
 constexpr auto CompletionDisplayTime = std::chrono::milliseconds(250);
 
 wxString UpdateStage(const setup::Snapshot& state) {
+    if(state.detail=="请从系统托盘退出应用"||state.detail=="正在退出旧版后台"||state.detail=="正在等待相关进程退出")
+        return wxString::FromUTF8(state.detail);
     if(state.detail=="等待 Windows 释放应用目录")return wxS("等待 Windows 释放应用目录");
     if(state.detail=="正在读取已下载的安装包")
         return wxS("正在读取已下载的更新包");

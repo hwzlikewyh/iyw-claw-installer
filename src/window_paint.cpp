@@ -59,7 +59,8 @@ void SetupWindow::PaintConfigure(wxGraphicsContext& g){
     } else {
 #ifdef IYW_GPUI_SOURCE
         ui::Text(g,{wxS("GPUI 原生工作台 ")+wxString::FromUTF8(IYW_GPUI_VERSION),{Left,373},14,ui::Ink,true});
-        ui::Text(g,{wxS("向导将校验随附的应用包与发布签名。"),{Left,402},12,ui::Muted});
+        ui::Text(g,{installedVersion_.empty()?wxS("向导将校验随附的应用包与发布签名。"):
+            wxS("请先保存任务，更新时会请求旧版应用和后台退出。"),{Left,402},12,ui::Muted});
         ui::Text(g,{wxS("安装到已有目录将替换应用，保留数据和设置。"),{Left,429},12,ui::Muted});
 #else
         ui::Text(g,{wxS("当前发布版本"),{Left,373},14,ui::Ink,true});

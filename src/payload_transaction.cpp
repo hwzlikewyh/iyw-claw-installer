@@ -54,7 +54,7 @@ void RecoverLegacyInstall(FileWork& work) {
         throw std::runtime_error("旧应用路径不是目录，已保留安装现场。");
     const bool preserve = fs::exists(app) && (hasBackup || !LegacyAppComplete(app));
     BeginStage(work, Phase::Installing);
-    StopInstalledProcesses(root);
+    StopInstalledProcesses(work);
     fs::path partial;
     if (preserve) {
         partial = marker.parent_path() / (L"incomplete-app-" + TransactionId());
@@ -97,11 +97,6 @@ bool EnvironmentWasCommitted(FileWork& work) {
     if(fs::file_size(current)>64*MiB)throw std::runtime_error("环境清单超过读取上限。");
     std::ifstream file(current);const auto snapshot=Json::parse(file);
     return snapshot.at("generation")==work.environmentTransaction&&snapshot.at("pcVersion")==work.progress.version;
-}
-void RemoveOwnedTree(const fs::path& path) {
-    RequirePlainPath(path);if(!fs::exists(path))return;
-    for(const auto& entry:fs::recursive_directory_iterator(path))RequirePlainPath(entry.path());
-    fs::remove_all(path);
 }
 void Rollback(FileWork& work) {
     const auto selected=ReadJSON(work.deployment/"selection.json");
@@ -211,7 +206,7 @@ void RecoverDirectInstall(FileWork& work) {
     FileWork recovery{work.job,work.staging,previous,work.started,{}};
     LoadRecovery(recovery);
     const auto state=ReadJSON(Journal(recovery)).at("state").get<std::string>();
-    StopInstalledProcesses(previous.destination);
+    StopInstalledProcesses(work);
     if(state=="committed"||EnvironmentWasCommitted(recovery))ConfirmCommit(recovery);
     else if(state=="environment-committing") {
         RecoverEnvironment(recovery);
@@ -245,7 +240,7 @@ void BeginDirectInstall(const Release& release,FileWork& work) {
     if(work.deployment.empty())PrepareDirectPayload(release,work);
     const auto root=work.progress.destination;RequirePlainPath(root);
     BeginStage(work,Phase::Installing);CheckCancel(work.job);
-    StopInstalledProcesses(root);
+    StopInstalledProcesses(work);
     const auto app=root/"app";
     CheckPreviousApplication(work);
     WriteDeploymentSelection(release,work,false);
@@ -259,8 +254,10 @@ void BeginDirectInstall(const Release& release,FileWork& work) {
 void PrepareDirectPayload(const Release& release,FileWork& work) {
     if(!work.deployment.empty())return;
     const auto root=work.progress.destination;RequirePlainPath(root);
-    work.deployment=root/"staging"/("direct-"+work.staging.filename().u8string());
-    RequirePlainPath(work.deployment);fs::create_directories(work.deployment);
+    const auto directory=root/"staging"/("direct-"+work.staging.filename().u8string());
+    RequirePlainPath(directory);
+    if(!fs::create_directories(directory))throw std::runtime_error("应用暂存目录已存在，请重新运行向导。");
+    work.deployment=directory;
     BeginStage(work,Phase::Verifying);
     work.progress.detail="正在解包并检查应用与 WebView2";work.job.Publish(work.progress);
     const auto incoming = work.deployment/"incoming";
@@ -268,7 +265,11 @@ void PrepareDirectPayload(const Release& release,FileWork& work) {
     CheckCancel(work.job);
 }
 void FinishDirectInstall(FileWork& work,bool success) {
-    if(work.deployment.empty()||!fs::exists(Journal(work)))return;
+    if(work.deployment.empty())return;
+    if(!fs::exists(Journal(work))) {
+        if(!success)DiscardUncommittedPayload(work);
+        return;
+    }
     if(ReadJSON(Journal(work)).at("directory")!=work.deployment.filename().u8string())
         throw std::runtime_error("安装恢复记录不属于本次部署，保留现场。");
     if(!success) {
