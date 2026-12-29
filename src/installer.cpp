@@ -144,10 +144,7 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
         CheckCancel(work.job);
         work.progress.events.push_back("应用、WebView2 与运行环境已准备完成，开始本地切换。");
     }
-    if(request && request->parentPid) {
-        AwaitUpdateParent(*request);
-        work.parentExited = true;
-    }
+    if (request && request->parentPid) AwaitUpdateParent(*request, work);
     if(work.directPayload)RecoverDirectInstall(work);
 #endif
     PrepareBrandAssets(work.progress.destination);
@@ -214,15 +211,11 @@ void InstallJob::Run(fs::path root, std::optional<UpdateRequest> request) {
         }
         result.phase = IsCancelled() && result.cancellable ? Phase::Cancelled : Phase::Failed;
         result.detail = result.phase == Phase::Cancelled ? "下载或校验已取消，尚未启动安装。" : error.what();
-#ifdef _WIN32
-        if (request && request->parentPid && !work.parentExited)
-            ReportUpdateFailure(*request, result.detail);
-#endif
         result.elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - work.started).count();
         result.events.push_back(result.detail); SaveFailure(work.staging, result);
         work.retainedFiles.clear();
         work.installLock.reset();
-        if (request && !request->workerMode && !request->resumed && (!request->parentPid || work.parentExited) && !work.installerStarted)
+        if (request && !request->workerMode && !request->resumed && (!request->parentPid || result.parentExited) && !work.installerStarted)
             OfferRestoredApp(work);
     }
     if(!work.staging.empty()){

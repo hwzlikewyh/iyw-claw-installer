@@ -108,12 +108,13 @@ void InstallDirectElevated(const Release& release,FileWork& work,const UpdateReq
     auto worker=StartWorker(message);
     try {
         WaitWorkerReady(worker.get(),work.staging);
-        if(request&&request->parentPid) {AwaitUpdateParent(*request);work.parentExited=true;}
-        BeginStage(work,Phase::Installing);work.installerStarted=true;
+        if (request && request->parentPid) AwaitUpdateParent(*request, work);
+        else BeginStage(work, Phase::Installing);
+        work.installerStarted=true;
         WriteDurableJSON(work.staging/"elevated-go.json",{{"pid",GetProcessId(worker.get())}});
         while(WaitForSingleObject(worker.get(),WorkerPollMs)==WAIT_TIMEOUT) {
             if(fs::exists(work.staging/"elevated-progress.json"))ReadElevatedSnapshot(work.staging/"elevated-progress.json",work.progress);
-            if (work.progress.phase != Phase::Complete) work.job.Publish(work.progress);
+            if (StageIndex(work.progress.phase) >= 0) work.job.Publish(work.progress);
         }
         ReadElevatedSnapshot(work.staging/"elevated-result.json",work.progress);
         DWORD code=1;if(!GetExitCodeProcess(worker.get(),&code)||code||work.progress.phase!=Phase::Complete)

@@ -102,6 +102,7 @@ void SetupWindow::StartInstall() {
         if(updateRequest_)path_->ChangeValue(ToText(folder.u8string()));
 #endif
         if (folder.empty() || !folder.is_absolute()) {
+            if (waitingForParent_) { FailHandoff("统一更新的安装位置无效。"); return; }
             inlineMessage_=BrandText(wxS("请选择完整的文件夹路径，例如 D:\\原助理。"));canvas_->Refresh();
             path_->SetFocus(); return;
         }
@@ -123,6 +124,7 @@ void SetupWindow::StartInstall() {
         WakeMotion();
         timer_.Start(ProgressRefreshMs);
     } catch (const std::exception& error) {
+        if (waitingForParent_) { FailHandoff(error.what()); return; }
         inlineMessage_=ToText(error.what());
         if (updateMode_) {
             snapshot_.phase = setup::Phase::Failed;
@@ -174,11 +176,33 @@ void SetupWindow::OnSecondary() {
         configuring_ = false; BeginTransition(); UpdateControls(); primary_->SetFocus();
     } else Close();
 }
+void SetupWindow::FailHandoff(const std::string& detail) {
+    timer_.Stop(); job_.Join();
+#ifdef _WIN32
+    setup::ReportUpdateFailure(*updateRequest_, detail);
+#endif
+    Destroy();
+}
+bool SetupWindow::AwaitDesktopExit() {
+    if (!waitingForParent_) return false;
+    if (!snapshot_.parentExited && snapshot_.phase != setup::Phase::RestartRequired) {
+        if (!Running()) FailHandoff(snapshot_.detail);
+        return true;
+    }
+    waitingForParent_ = false;
+    if (silentUpdate_ || snapshot_.phase == setup::Phase::Complete ||
+        snapshot_.phase == setup::Phase::RestartRequired) return false;
+    // 缓存和校验可能已在后台完成，第一帧直接对齐当前工作量。
+    updateProgress_.CatchUp();
+    Show(); Raise(); WakeMotion();
+    return false;
+}
 void SetupWindow::Tick(wxTimerEvent&) {
     const auto before = snapshot_.phase;
     snapshot_ = job_.Read();
     if (updateMode_) updateProgress_.Observe(snapshot_);
     if (snapshot_.phase != before) UpdateControls();
+    if (AwaitDesktopExit()) return;
     liveSeconds_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count();
     if (AwaitUpdateCompletion()) return;
     if (!Running()) {
@@ -189,11 +213,12 @@ void SetupWindow::Tick(wxTimerEvent&) {
         }
         if (closing_) { Close(); return; }
         if ((updateMode_ || resumed_) && snapshot_.phase == setup::Phase::Complete) {
+            if (snapshot_.parentExited) Hide();
             try { setup::LaunchInstalled(snapshot_, updateRequest_ && !updateRequest_->resumedFresh); Destroy(); return; }
             catch (const std::exception& error) {
                 inlineMessage_ = ToText(error.what());
                 silentUpdate_=false;
-                Show();
+                UpdateControls(); Show();
             }
         } else if (silentUpdate_) {
             Destroy();

@@ -67,6 +67,7 @@ struct Snapshot {
     bool cancellable = true;
     bool restartRegistered = false;
     bool restoreOnClose = false;
+    bool parentExited = false;
     bool transferring = false;
     std::string detail;
     std::string version;
@@ -112,7 +113,6 @@ struct FileWork {
     bool acceptedHandoff = false;
     bool directPayload = false;
     bool environmentCommitted = false;
-    bool parentExited = false;
     bool needsElevation = false;
     std::string environmentTransaction;
     fs::path deployment;

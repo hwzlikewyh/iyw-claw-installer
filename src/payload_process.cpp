@@ -119,12 +119,15 @@ void ReportUpdateFailure(const UpdateRequest& request, const std::string& detail
         WriteDurableJSON(request.readyFile, {{"error_pid", GetCurrentProcessId()}, {"protocol", 2}, {"error", error}});
     } catch (const std::exception&) { }
 }
-void AwaitUpdateParent(const UpdateRequest& request) {
+void AwaitUpdateParent(const UpdateRequest& request, FileWork& work) {
     auto parent = UpdateParent(request);
     WriteDurableJSON(request.readyFile,{{"pid",GetCurrentProcessId()},{"protocol",2}});
     const auto wait = WaitForSingleObject(parent.get(), AppExitTimeoutMs);
-    if (wait == WAIT_OBJECT_0) return;
-    if (wait != WAIT_TIMEOUT) throw std::runtime_error("无法确认旧版本的退出状态。");
-    throw std::runtime_error("等待应用退出超时，更新未开始。请保存任务并从应用菜单退出，然后重试。");
+    if (wait == WAIT_TIMEOUT)
+        throw std::runtime_error("等待应用退出超时，更新未开始。请保存任务并从应用菜单退出，然后重试。");
+    if (wait != WAIT_OBJECT_0) throw std::runtime_error("无法确认旧版本的退出状态。");
+    // 就绪回执后主程序仍可取消交接。只在已验证的进程退出后交给向导显示。
+    work.progress.parentExited = true;
+    BeginStage(work, Phase::Installing);
 }
 }

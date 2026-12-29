@@ -18,7 +18,7 @@ class SetupWindow : public wxFrame {
 public:
     explicit SetupWindow(std::optional<setup::UpdateRequest> request = std::nullopt,
         std::optional<setup::fs::path> resumeRoot = std::nullopt);
-    bool StartsHidden() const { return silentUpdate_; }
+    bool ShouldStayHidden() const { return silentUpdate_ || waitingForParent_; }
 private:
     void Paint(wxPaintEvent& event);
     void PaintShell(wxGraphicsContext& graphics);
@@ -37,6 +37,8 @@ private:
     void PaintCompactUpdate(wxGraphicsContext& graphics);
     void LayoutUpdateControls();
     void UpdateCompactControls();
+    void FailHandoff(const std::string& detail);
+    bool AwaitDesktopExit();
     bool AwaitUpdateCompletion();
     void PaintResult(wxGraphicsContext& graphics);
     void PaintMark(wxGraphicsContext& graphics);
@@ -123,5 +125,6 @@ private:
     std::optional<setup::UpdateRequest> updateRequest_;
     bool updateMode_ = false;
     bool silentUpdate_ = false;
+    bool waitingForParent_ = updateRequest_ && updateRequest_->parentPid != 0;
     bool resumed_ = false;
 };

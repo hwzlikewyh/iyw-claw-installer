@@ -15,7 +15,6 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
-#include <utility>
 #include <iostream>
 #ifdef _WIN32
 #include "payload_elevation.h"
@@ -91,26 +90,20 @@ std::optional<setup::UpdateRequest> ParseUpdateRequest(int argc, wxChar** argv) 
         (void)value;
         if (allowed.find(key) == allowed.end()) throw std::runtime_error("统一更新包含未知参数。");
     }
+    return request;
+}
+void PrepareUpdate(setup::UpdateRequest& request) {
     std::string error;
     if (!setup::ValidateRequestedRelease(request.release, error)) throw std::runtime_error(error);
     if (request.destination.empty() || !request.destination.is_absolute() ||
         !setup::fs::is_regular_file(request.packageCache))
         throw std::runtime_error("统一更新缓存或安装目录无效。");
-    return request;
-}
 #ifdef _WIN32
-bool CanStartInstallation(const std::optional<setup::UpdateRequest>& request) {
-    try {
-        setup::CurrentPlatform();
-        return true;
-    } catch (const std::exception& error) {
-        if (request && request->parentPid) setup::ReportUpdateFailure(*request, error.what());
-        if (!request || !request->silent)
-            wxMessageBox(wxString::FromUTF8(error.what()), BrandText(wxS("原助理安装向导")), wxOK | wxICON_WARNING);
-        return false;
-    }
-}
+    request.destination = setup::ResolveInstallLocation(request.destination);
+    setup::RequirePlainPath(request.destination/"config/branding.json");
 #endif
+    setup::LoadInstalledBrand(request.destination);
+}
 }
 
 class InstallerApp : public wxApp {
@@ -166,25 +159,14 @@ public:
     }
 private:
     bool OpenWizard() {
+        std::optional<setup::UpdateRequest> request;
         try {
-            auto request=ParseUpdateRequest(argc,argv);
-#ifdef _WIN32
-            if(request) {
-                try {
-                    request->destination=setup::ResolveInstallLocation(request->destination);
-                    setup::RequirePlainPath(request->destination/"config/branding.json");
-                } catch(const std::exception& error) {
-                    if(!request->parentPid)throw;
-                    setup::ReportUpdateFailure(*request,error.what());
-                    return false;
-                }
-            }
-#endif
-            if(request)setup::LoadInstalledBrand(request->destination);
+            request = ParseUpdateRequest(argc, argv);
+            if (request) PrepareUpdate(*request);
             SetAppName(BrandText(wxS("原助理安装向导")));
             SetAppDisplayName(BrandText(wxS("原助理安装向导")));
 #ifdef _WIN32
-            if (!CanStartInstallation(request)) return false;
+            setup::CurrentPlatform();
             // 应用交接用原进程 PID 回执，静默更新也必须保留其原有调用方式。
             if (!request || (!request->parentPid && !request->silent)) {
                 if (auto result = setup::ElevateInteractiveWizard()) {
@@ -196,29 +178,32 @@ private:
 #endif
             instance_=std::make_unique<wxSingleInstanceChecker>(wxString::FromUTF8(std::string("iyw-claw-setup-")+setup::Brand().id+"-")+wxGetUserId());
             if(instance_->IsAnotherRunning()) {
-#ifdef _WIN32
-                if(request&&request->parentPid)
-                    setup::ReportUpdateFailure(*request,"安装向导已打开，请在原窗口继续操作或关闭后重试。");
-#endif
+                if (request && request->parentPid)
+                    throw std::runtime_error("安装向导已打开，请在原窗口继续操作或关闭后重试。");
                 return false;
             }
             wxInitAllImageHandlers();
-#ifdef _WIN32
             std::optional<setup::fs::path> resumeRoot;
+#ifdef _WIN32
             if (argc == 2 && wxString(argv[1]) == wxS("--resume-after-restart")) {
                 const auto session = setup::LoadRestartSession();
                 resumeRoot = session.destination;
                 request = session.selection;
             }
-            auto* window = new SetupWindow(std::move(request), resumeRoot);
-#else
-            auto* window = new SetupWindow(std::move(request));
 #endif
+            auto* window = new SetupWindow(request, resumeRoot);
             SetTopWindow(window);
-            if (!window->StartsHidden()) window->Show();
+            if (!window->ShouldStayHidden()) window->Show();
             return true;
         } catch (const std::exception& error) {
-            wxMessageBox(wxString::FromUTF8(error.what()), wxS("无法启动安装向导"), wxOK | wxICON_ERROR);
+#ifdef _WIN32
+            if (request && request->parentPid) {
+                setup::ReportUpdateFailure(*request, error.what());
+                return false;
+            }
+#endif
+            if (!request || !request->silent)
+                wxMessageBox(wxString::FromUTF8(error.what()), wxS("无法启动安装向导"), wxOK | wxICON_ERROR);
             return false;
         }
     }

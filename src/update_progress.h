@@ -24,6 +24,7 @@ public:
             completed += stages_[index] * Weights[index];
         target_ = std::max(target_, std::min(start_ + (1-start_)*completed, BeforeCompletion));
     }
+    void CatchUp() { visible_ = target_; }
     void Advance(double seconds) {
         const auto step = std::clamp(seconds, 0.0, MaximumFrameSeconds) * MaximumProgressPerSecond;
         visible_ = std::min(target_, visible_ + step);

@@ -23,12 +23,13 @@ void SetupWindow::StartMotion(){
 #endif
     Bind(wxEVT_ICONIZE,[this](wxIconizeEvent& event){
         if(event.IsIconized())animation_.Stop();
-        else {lastFrame_=lastActivity_=std::chrono::steady_clock::now();if(animationsEnabled_||updateMode_)animation_.Start(FrameMs);canvas_->Refresh();}
+        else {WakeMotion();canvas_->Refresh();}
         event.Skip();
     });
-    if(animationsEnabled_||updateMode_)animation_.Start(FrameMs);
+    WakeMotion();
 }
 void SetupWindow::WakeMotion(){
+    if (ShouldStayHidden()) return;
     lastActivity_=std::chrono::steady_clock::now();
     if((animationsEnabled_||updateMode_)&&!animation_.IsRunning()&&!IsIconized()){
         lastFrame_=lastActivity_;animation_.Start(FrameMs);

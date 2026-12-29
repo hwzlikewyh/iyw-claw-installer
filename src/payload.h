@@ -31,7 +31,7 @@ void SaveDeployment(FileWork& work, const std::string& state);
 void WriteDurableJSON(const fs::path& path, const nlohmann::json& value);
 fs::path CurrentInstaller();
 void UninstallDirect(const fs::path& root);
-void AwaitUpdateParent(const UpdateRequest& request);
+void AwaitUpdateParent(const UpdateRequest& request, FileWork& work);
 void ReportUpdateFailure(const UpdateRequest& request, const std::string& detail);
 void RestoreDirectRegistration(FileWork& work);
 }
