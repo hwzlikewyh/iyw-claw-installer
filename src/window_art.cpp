@@ -93,7 +93,7 @@ void SetupWindow::PaintRoute(wxGraphicsContext& g){
     const auto text=complete?wxString(wxS("已就绪 · 开始你的下一件事")):wxString(wxS("你的下一位搭档，正在这里。"));
     ui::Text(g,{text,{54,493},15,ui::Ink,true});
 #ifdef IYW_GPUI_SOURCE
-    ui::Text(g,{wxS("GPUI    /    本地安装    /    自动配置"),{54,526},11,ui::Muted});
+    ui::Text(g,{wxS("GPUI    /    测试版    /    自动配置"),{54,526},11,ui::Muted});
 #else
     ui::Text(g,{wxS("原生运行    /    稳定分发    /    自动配置"),{54,526},11,ui::Muted});
 #endif

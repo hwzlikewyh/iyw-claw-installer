@@ -94,7 +94,13 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
     const auto platform = CurrentPlatform();
     CheckSystem(work); CheckEnvironment(work);
     BeginStage(work, Phase::Resolving);
+#ifdef IYW_GPUI_SOURCE
+    const auto release = request ? request->release : ResolveGpuiRelease(platform, work.job);
+    const bool pinnedPackage = IsGpuiPackage(release);
+#else
     const auto release = request ? request->release : ResolveRelease(platform, work.job);
+    constexpr bool pinnedPackage = false;
+#endif
 #ifdef _WIN32
     if(Brand().id!="iyw"&&release.packageKind!="app_payload_zip")
         throw std::runtime_error("此公共 PC 发布缺少支持品牌安装的应用载荷，请在同一发布中补齐后重试。");
@@ -115,7 +121,7 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
         identity<<release.version<<'\n'<<release.sha256<<'\n';}
     work.progress.version = release.version;
     work.progress.releaseChannel = release.channel;
-    const auto origin = release.url.empty() ? "GPUI 本地安装包：" : "Fusion 发布版本：";
+    const auto origin = pinnedPackage ? (release.url.empty() ? "GPUI 本地安装包：" : "GPUI 在线安装包：") : "Fusion 发布版本：";
     work.progress.events.push_back(origin + release.version + "；通道：" + release.channel + "；平台：" + platform.target + "/" + platform.arch);
     work.job.Publish(work.progress);
     ResolvePresetEnvironment(release,work);
@@ -124,8 +130,8 @@ void Execute(FileWork& work, const std::optional<UpdateRequest>& request) {
     if (work.progress.availableBytes < std::max(MinimumFree, (release.size+presetBytes) * 3))
         throw std::runtime_error("目标磁盘空间不足，建议至少保留 2 GiB 供应用及环境安装。");
     const bool pendingDirect=work.directPayload&&fs::exists(work.progress.destination/"staging/direct-install.json");
-    // 普通桌面版和 GPUI 可共用同一版本号，不能只凭版本跳过本地载荷。
-    const bool reused=!release.url.empty()&&!work.needsElevation&&!pendingDirect&&ReuseApplication(release,work);
+    // 普通桌面版和 GPUI 可共用同一版本号，固定构建必须校验实际载荷。
+    const bool reused=!pinnedPackage&&!work.needsElevation&&!pendingDirect&&ReuseApplication(release,work);
     const bool preparedByInstaller = !reused && !work.directPayload && platform.target.rfind("windows",0)==0;
     if(reused){work.progress.reused[2]=true;work.progress.reused[3]=true;work.progress.reused[5]=true;}
     if(!reused)PreparePackage(release,work,request?&*request:nullptr);
@@ -197,7 +203,7 @@ void InstallJob::Run(fs::path root, std::optional<UpdateRequest> request) {
     try {
         work.staging = CreateStaging();
 #ifdef IYW_GPUI_SOURCE
-        if (!request) Execute(work, GpuiPackage(result.destination));
+        if (!request && HasLocalGpuiPackage()) Execute(work, GpuiPackage(result.destination));
         else Execute(work, request);
 #else
         Execute(work, request);

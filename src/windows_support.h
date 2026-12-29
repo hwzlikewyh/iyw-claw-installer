@@ -16,6 +16,9 @@ void VerifySignature(const fs::path& path);
 void VerifyIdentitySignatures(const fs::path& msix, const fs::path& executable);
 void VerifyMicrosoftSignature(const fs::path& path);
 void ReadWebViewStandalone(const Receive& receive, InstallJob& job);
+#ifdef IYW_GPUI_SOURCE
+bool IsGpuiDownload(const std::string& url);
+#endif
 void VerifyHash(const Release& release, FileWork& work);
 void CheckWindowsPowerShell(const Platform& platform, FileWork& work);
 }

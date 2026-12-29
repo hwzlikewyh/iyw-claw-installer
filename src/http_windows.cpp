@@ -1,7 +1,6 @@
 #include "release.h"
 #ifdef _WIN32
-#define NOMINMAX
-#include <windows.h>
+#include "windows_support.h"
 #include <winhttp.h>
 #include <memory>
 #include <stdexcept>
@@ -15,7 +14,7 @@ struct Address { std::wstring host, path; INTERNET_PORT port = INTERNET_DEFAULT_
     throw std::runtime_error(std::string(action) + "，请检查网络或代理后重试。系统错误：" + std::to_string(GetLastError()));
 }
 std::wstring Wide(const std::string& text) { return fs::u8path(text).wstring(); }
-Address ParseURL(const std::wstring& url, bool webViewDownload) {
+Address ParseURL(const std::wstring& url, bool webViewDownload, bool gpuiDownload) {
     URL_COMPONENTS parts{}; parts.dwStructSize = sizeof(parts);
     parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = DWORD(-1);
     parts.dwUserNameLength = parts.dwPasswordLength = DWORD(-1);
@@ -26,6 +25,8 @@ Address ParseURL(const std::wstring& url, bool webViewDownload) {
         std::wstring(parts.lpszUrlPath, parts.dwUrlPathLength), parts.nPort};
     if (parts.dwExtraInfoLength) result.path.append(parts.lpszExtraInfo, parts.dwExtraInfoLength);
     const auto& host = result.host;
+    // GPUI 首跳已匹配完整地址，后续跳转由请求循环逐次核对附件域名。
+    if (gpuiDownload) return result;
     if (webViewDownload) {
         if (host != L"go.microsoft.com" && host != L"msedge.sf.dl.delivery.mp.microsoft.com")
             throw std::runtime_error("WebView2 下载重定向到了非预期的域名。");
@@ -39,13 +40,13 @@ Address ParseURL(const std::wstring& url, bool webViewDownload) {
         throw std::runtime_error("Fusion 返回了未授权的下载域名。");
     return result;
 }
-Http OpenSession(bool webViewDownload) {
-    const auto proxy = webViewDownload ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
+Http OpenSession(bool externalDownload) {
+    const auto proxy = externalDownload ? WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY : WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
     Http session(WinHttpOpen(L"YuanAssistant-Installer/0.2", proxy,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) NetworkError("无法创建网络会话");
     constexpr int RuntimeReceiveTimeoutMs = 120000;
-    WinHttpSetTimeouts(session.get(), 10000, 15000, 15000, webViewDownload ? RuntimeReceiveTimeoutMs : 20000);
+    WinHttpSetTimeouts(session.get(), 10000, 15000, 15000, externalDownload ? RuntimeReceiveTimeoutMs : 20000);
     const auto platform=CurrentPlatform();
     if(platform.target=="windows7"){
         DWORD protocols=WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
@@ -91,15 +92,23 @@ void ReadBody(void* request, const Receive& receive, InstallJob& job) {
 }
 bool TransferHttps(const std::string& url, const Receive& receive, InstallJob& job,
     const std::pair<std::uint64_t,std::uint64_t>* range,const std::string* body=nullptr, bool webViewDownload=false) {
-    auto session = OpenSession(webViewDownload);
+#ifdef IYW_GPUI_SOURCE
+    const bool gpuiDownload = !body && !webViewDownload && IsGpuiDownload(url);
+#else
+    constexpr bool gpuiDownload = false;
+#endif
+    const bool externalDownload = webViewDownload || gpuiDownload;
+    auto session = OpenSession(externalDownload);
     auto current = Wide(url);
     constexpr unsigned RedirectLimit = 5;
     for (unsigned attempt = 0; attempt <= RedirectLimit; ++attempt) {
         CheckCancel(job);
-        const auto address = ParseURL(current,webViewDownload);
+        const auto address = ParseURL(current,webViewDownload,gpuiDownload);
+        if (gpuiDownload && attempt && address.host != L"release-assets.githubusercontent.com")
+            throw std::runtime_error("GPUI 测试版仅允许重定向到发布附件。");
         Http connection(WinHttpConnect(session.get(), address.host.c_str(), address.port, 0));
         if (!connection) NetworkError("无法连接安装服务");
-        std::wstring extra=webViewDownload?L"":L"X-IYW-Installation-ID: yuan-assistant-installer\r\n";
+        std::wstring extra=externalDownload?L"":L"X-IYW-Installation-ID: yuan-assistant-installer\r\n";
         if(range)extra+=L"Range: bytes="+std::to_wstring(range->first)+L"-"+std::to_wstring(range->second)+L"\r\n";
         auto request = OpenRequest(connection.get(), address,extra,body);
         DWORD status = 0, size = sizeof(status);

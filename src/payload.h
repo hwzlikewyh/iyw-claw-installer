@@ -8,6 +8,9 @@ inline constexpr std::uint64_t MaxPayloadBytes = 4ULL * 1024 * MiB;
 inline constexpr unsigned MaxPayloadFiles = 100000;
 void VerifyPayload(const Release& release, FileWork& work);
 #ifdef IYW_GPUI_SOURCE
+bool HasLocalGpuiPackage();
+Release ResolveGpuiRelease(const Platform& platform, InstallJob& job);
+bool IsGpuiPackage(const Release& release);
 UpdateRequest GpuiPackage(const fs::path& destination);
 void VerifyGpuiPackage();
 #endif

@@ -125,8 +125,8 @@ void ValidatePayloadTree(const fs::path& root, const Release& release, FileWork&
     }
     CheckExecutable(root/"app/iyw-claw.exe",release,work);
 #ifdef IYW_GPUI_SOURCE
-    if (release.url.empty() && commit != IYW_GPUI_SOURCE)
-        throw std::runtime_error("此 GPUI 应用包与安装向导的构建来源不一致，请重新解压同一份安装包。");
+    if (IsGpuiPackage(release) && commit != IYW_GPUI_SOURCE)
+        throw std::runtime_error("此 GPUI 应用包与安装向导的构建来源不一致，请使用同一测试版的安装向导和应用包。");
     for (const auto* name : {"app/iyw-gpui-desktop.exe", "app/iyw-computer-helper.exe",
              "app/start-workspace.ps1", "app/workspace-secret.ps1", "app/out/index.html",
              "app/out/workspace.html", "app/out/workspace/panel.html", "app/out/native-market.html"}) {

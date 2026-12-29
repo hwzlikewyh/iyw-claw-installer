@@ -27,7 +27,7 @@ void SetupWindow::PaintReady(wxGraphicsContext& g){
     ui::Text(g,{wxS("即刻发生。"),{Left,218},42,wxColour("#b2ccff"),true});
     ui::Text(g,{BrandText(wxS("把原助理带到桌面，让 AI 与你一起完成。")),{Left,293},13,ui::Muted});
 #ifdef IYW_GPUI_SOURCE
-    ui::Text(g,{wxS("使用随附的 GPUI 应用包，联网补齐运行环境。"),{Left,321},13,ui::Muted});
+    ui::Text(g,{wxS("自动获取 GPUI 测试版，联网补齐运行环境。"),{Left,321},13,ui::Muted});
 #else
     ui::Text(g,{installedVersion_.empty()?wxString(wxS("下载稳定版，自动准备所需环境。")):wxString(wxS("将沿用原安装位置更新，保留已有数据。")),{Left,321},13,ui::Muted});
 #endif
@@ -58,8 +58,8 @@ void SetupWindow::PaintConfigure(wxGraphicsContext& g){
         ui::Text(g,{wxS("复用已校验更新包；环境按组件核对，只补齐缺项。"),{Left,429},12,ui::Muted});
     } else {
 #ifdef IYW_GPUI_SOURCE
-        ui::Text(g,{wxS("GPUI 原生工作台 ")+wxString::FromUTF8(IYW_GPUI_VERSION),{Left,373},14,ui::Ink,true});
-        ui::Text(g,{installedVersion_.empty()?wxS("向导将校验随附的应用包与发布签名。"):
+        ui::Text(g,{wxS("GPUI 原生工作台 ")+wxString::FromUTF8(IYW_GPUI_VERSION)+wxS(" · 测试版"),{Left,373},14,ui::Ink,true});
+        ui::Text(g,{installedVersion_.empty()?wxS("自动下载并验证应用包，优先使用随附的完整包。"):
             wxS("请先保存任务，更新时会请求旧版应用和后台退出。"),{Left,402},12,ui::Muted});
         ui::Text(g,{wxS("安装到已有目录将替换应用，保留数据和设置。"),{Left,429},12,ui::Muted});
 #else

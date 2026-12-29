@@ -92,7 +92,7 @@ jobs:
         if: inputs.gpui_release
         run: |
           $info = (& "./build-Win32/bin/$($env:IYW_BRAND_NAME)安装向导.exe" --capabilities | Out-String) | ConvertFrom-Json
-          if ($LASTEXITCODE -or $info.gpui_source -cne $env:IYW_GPUI_SOURCE -or $info.gpui_version -cne $env:IYW_GPUI_VERSION -or $info.gpui_update_parent -ne 1) { throw 'GPUI installer binding mismatch' }
+          if ($LASTEXITCODE -or $info.gpui_source -cne $env:IYW_GPUI_SOURCE -or $info.gpui_version -cne $env:IYW_GPUI_VERSION -or $info.gpui_update_parent -ne 1 -or $info.gpui_online -ne 1) { throw 'GPUI installer binding mismatch' }
       - id: signing_input
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

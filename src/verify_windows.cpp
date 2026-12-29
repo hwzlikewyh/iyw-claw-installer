@@ -49,7 +49,7 @@ void VerifyHash(const Release& release, FileWork& work) {
     std::ostringstream text;
     for (const auto byte : digest) text << std::hex << std::setfill('0') << std::setw(2) << static_cast<unsigned>(byte);
     if (work.progress.phaseDone != release.size || text.str() != release.sha256)
-        throw PackageDigestMismatch("安装包 SHA-256 与 Fusion 发布摘要不一致，已停止安装。");
+        throw PackageDigestMismatch("安装包 SHA-256 与发布摘要不一致，已停止安装。");
 }
 std::string HashFile(const fs::path& path){
     auto file=OpenLocked(path);Algorithm algorithm;Hash hash(algorithm.value);
