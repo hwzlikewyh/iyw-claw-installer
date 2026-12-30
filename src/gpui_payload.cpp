@@ -7,16 +7,28 @@
 namespace setup {
 namespace {
 constexpr std::uint64_t MaxPackageSize = 1024 * MiB;
-constexpr std::uint64_t MaxSignatureSize = 32768;
 constexpr char Filename[] = "iyw-claw_" IYW_GPUI_VERSION "_x64-app-payload.zip";
 const auto Tag = "test-" IYW_GPUI_VERSION "-gpui-" + std::string(IYW_GPUI_SOURCE, 12);
-const auto ReleaseURL = "https://api.github.com/repos/hwzlikewyh/iyw-claw/releases/tags/" + Tag;
 const auto PackageURL = "https://github.com/hwzlikewyh/iyw-claw/releases/download/" + Tag + "/" + Filename;
 
 void RequirePlatform(const Platform& platform) {
     if (platform.target != "windows" || platform.arch != "x86_64")
         throw std::runtime_error("此 GPUI 安装包需要 Windows x64。");
 }
+
+#if __has_include("gpui-payload.generated.h")
+// 已发布的应用包可在构建向导时固定完整元数据，用户端只需取得实际缺少的文件。
+#include "gpui-payload.generated.h"
+Release PinnedPackage(const std::string& url) {
+    return {IYW_GPUI_VERSION, url, PinnedDigest, PinnedSize, PinnedSignature, PayloadKind, {}, "beta"};
+}
+Release ReadRelease(InstallJob& job) {
+    CheckCancel(job);
+    return PinnedPackage(PackageURL);
+}
+#else
+constexpr std::uint64_t MaxSignatureSize = 32768;
+const auto ReleaseURL = "https://api.github.com/repos/hwzlikewyh/iyw-claw/releases/tags/" + Tag;
 
 std::string ReadMetadata(const std::string& url, std::uint64_t limit, InstallJob& job) {
     std::string result;
@@ -55,6 +67,7 @@ Release ReadRelease(InstallJob& job) {
     if (signature.size() != length) throw std::runtime_error("GPUI 发布签名下载不完整。");
     return {IYW_GPUI_VERSION, PackageURL, digest.substr(prefix.size()), size, signature, PayloadKind, {}, "beta"};
 }
+#endif
 
 std::uint64_t PackageFileSize(const fs::path& path, std::uint64_t limit) {
     RequirePlainPath(path);
@@ -76,11 +89,19 @@ struct VerificationDirectory {
 
 bool HasLocalGpuiPackage() {
     const auto package = CurrentInstaller().parent_path() / Filename;
+#if __has_include("gpui-payload.generated.h")
+    return fs::exists(package);
+#else
     return fs::exists(package) && fs::exists(package.wstring() + L".sig");
+#endif
 }
 
 bool IsGpuiDownload(const std::string& url) {
+#if __has_include("gpui-payload.generated.h")
+    return url == PackageURL;
+#else
     return url == ReleaseURL || url == PackageURL || url == PackageURL + ".sig";
+#endif
 }
 
 bool IsGpuiPackage(const Release& release) {
@@ -101,19 +122,24 @@ Release ResolveGpuiRelease(const Platform& platform, InstallJob& job) {
 UpdateRequest GpuiPackage(const fs::path& destination) {
     RequirePlatform(CurrentPlatform());
     const auto package = CurrentInstaller().parent_path() / Filename;
-    const auto signature = fs::path(package.wstring() + L".sig");
     const auto size = PackageFileSize(package, MaxPackageSize);
+    UpdateRequest request;
+    request.destination = destination;
+    request.packageCache = package;
+    request.resumedFresh = true;
+#if __has_include("gpui-payload.generated.h")
+    if (size != PinnedSize) throw std::runtime_error("向导同目录的 GPUI 应用包大小不符，请重新下载完整安装包。");
+    request.release = PinnedPackage({});
+#else
+    const auto signature = fs::path(package.wstring() + L".sig");
     const auto length = PackageFileSize(signature, MaxSignatureSize);
     std::string text(static_cast<std::size_t>(length), '\0');
     std::ifstream stream(signature, std::ios::binary);
     if (!stream.read(text.data(), static_cast<std::streamsize>(length)))
         throw std::runtime_error("读取 GPUI 发布签名失败。");
-    UpdateRequest request;
-    request.destination = destination;
-    request.packageCache = package;
-    request.resumedFresh = true;
     // 暂存时复核摘要，发布签名和载荷内的源提交由原安装事务校验。
     request.release = {IYW_GPUI_VERSION, {}, HashFile(package), size, text, PayloadKind, {}, "beta"};
+#endif
     return request;
 }
 

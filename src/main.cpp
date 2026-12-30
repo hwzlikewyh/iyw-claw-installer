@@ -166,6 +166,9 @@ public:
         if(argc==2&&wxString(argv[1])==wxS("--capabilities")) {
             std::cout << "{\"protocol\":2,\"payload\":\"app_payload_zip\",\"target\":\"windows\",\"arch\":\"x86_64\","
 #ifdef IYW_GPUI_SOURCE
+#if __has_include("gpui-payload.generated.h")
+                "\"gpui_pinned_payload\":1,"
+#endif
                 "\"gpui_source\":\"" IYW_GPUI_SOURCE "\",\"gpui_version\":\"" IYW_GPUI_VERSION "\",\"gpui_update_parent\":1,\"gpui_online\":1,"
 #endif
                 "\"runtime_branding\":1,\"nsis_targets\":[\"windows/x86_64\",\"windows/i686\"]}" << std::endl;

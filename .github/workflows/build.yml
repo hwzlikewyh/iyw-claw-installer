@@ -62,6 +62,7 @@ jobs:
           if ($LASTEXITCODE -or $release.draft -or !$release.prerelease -or $release.target_commitish -cnotmatch '^[0-9a-f]{40}$') { throw 'Invalid GPUI release' }
           $version = $env:GPUI_RELEASE.Split('-')[1]
           if ($release.tag_name -cne "test-$version-gpui-$($release.target_commitish.Substring(0,12))") { throw 'GPUI source mismatch' }
+          ./scripts/bind-gpui-payload.ps1 -Release $release -OutputDirectory build-Win32/generated
           "IYW_GPUI_SOURCE=$($release.target_commitish)" >> $env:GITHUB_ENV
           "IYW_GPUI_VERSION=$version" >> $env:GITHUB_ENV
       - name: Check runner Python
@@ -92,7 +93,7 @@ jobs:
         if: inputs.gpui_release
         run: |
           $info = (& "./build-Win32/bin/$($env:IYW_BRAND_NAME)安装向导.exe" --capabilities | Out-String) | ConvertFrom-Json
-          if ($LASTEXITCODE -or $info.gpui_source -cne $env:IYW_GPUI_SOURCE -or $info.gpui_version -cne $env:IYW_GPUI_VERSION -or $info.gpui_update_parent -ne 1 -or $info.gpui_online -ne 1) { throw 'GPUI installer binding mismatch' }
+          if ($LASTEXITCODE -or $info.gpui_source -cne $env:IYW_GPUI_SOURCE -or $info.gpui_version -cne $env:IYW_GPUI_VERSION -or $info.gpui_update_parent -ne 1 -or $info.gpui_online -ne 1 -or $info.gpui_pinned_payload -ne 1) { throw 'GPUI installer binding mismatch' }
       - id: signing_input
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
