@@ -5,6 +5,7 @@
 #include "release.h"
 #include <memory>
 namespace setup {
+struct DownloadInterrupted : std::runtime_error { using std::runtime_error::runtime_error; };
 struct HandleClose { void operator()(void* handle) const { if (handle && handle != INVALID_HANDLE_VALUE) CloseHandle(handle); } };
 using Handle = std::unique_ptr<void, HandleClose>;
 const OSVERSIONINFOEXW& NativeWindowsVersion();

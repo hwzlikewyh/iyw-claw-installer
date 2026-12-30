@@ -2,6 +2,9 @@
 #ifdef _WIN32
 #include "payload.h"
 #endif
+#ifdef IYW_GPUI_SOURCE
+#include "gpui_download.h"
+#endif
 #include <array>
 #include <algorithm>
 #include <fstream>
@@ -68,13 +71,7 @@ void Parallel(const Release& release,FileWork& work){
     if(work.progress.phaseDone!=release.size)throw std::runtime_error("分段下载大小不匹配。");
     Advance(work,0);
 }
-}
-void DownloadPackage(const Release& release,FileWork& work){
-    BeginStage(work,Phase::Downloading);work.progress.phaseTotal=release.size;
-    const std::string package = Brand().name + " " + release.version +
-        (release.channel == "beta" ? " 测试版" : " 稳定版");
-    work.progress.detail = "正在下载" + package;
-    work.progress.events.push_back(work.progress.detail);
+void DownloadFromService(const Release& release,FileWork& work,const std::string& package){
     std::uint64_t probeBytes=0;
     bool completed=false;
     try{
@@ -94,6 +91,19 @@ void DownloadPackage(const Release& release,FileWork& work){
         work.progress.detail = "正在顺序下载" + package;work.job.Publish(work.progress);
         Sequential(release,work);
     }
+}
+}
+void DownloadPackage(const Release& release,FileWork& work){
+    BeginStage(work,Phase::Downloading);work.progress.phaseTotal=release.size;
+    const std::string package = Brand().name + " " + release.version +
+        (release.channel == "beta" ? " 测试版" : " 稳定版");
+    work.progress.detail = "正在下载" + package;
+    work.progress.events.push_back(work.progress.detail);
+#ifdef IYW_GPUI_SOURCE
+    if (IsGpuiPackage(release)) gpui::Download(release, work);
+    else
+#endif
+        DownloadFromService(release,work,package);
     fs::rename(work.staging/"setup.part",work.staging/"setup.exe");
 }
 
