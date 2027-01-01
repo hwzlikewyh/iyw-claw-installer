@@ -2,6 +2,7 @@
 #include "payload_directory.h"
 #include "windows_support.h"
 #include "command.h"
+#include "env.h"
 #include <fstream>
 #include <algorithm>
 #include <stdexcept>
@@ -22,12 +23,9 @@ std::wstring TransactionId() {
     return text;
 }
 bool LegacyAppComplete(const fs::path& app) {
-    for (const auto* name : {"iyw-claw.exe", "iyw-environment.exe"}) {
-        const auto binary = app / name;
-        RequirePlainPath(binary);
-        if (!fs::is_regular_file(binary) || !fs::file_size(binary)) return false;
-    }
-    return true;
+    const auto binary = app / "iyw-claw.exe";
+    RequirePlainPath(binary);
+    return fs::is_regular_file(binary) && fs::file_size(binary) != 0;
 }
 void RecoverLegacyInstall(FileWork& work) {
     const auto& root = work.progress.destination;
@@ -44,10 +42,9 @@ void RecoverLegacyInstall(FileWork& work) {
     const bool hasBackup = fs::exists(backup);
     if (hasBackup) {
         if (!LegacyAppComplete(backup))
-            throw std::runtime_error("旧安装备份缺少主程序或环境助手，已保留应用与备份。");
+            throw std::runtime_error("旧安装备份缺少主程序，已保留应用与备份。");
         for (const auto& entry : fs::recursive_directory_iterator(backup)) RequirePlainPath(entry.path());
         VerifySignature(backup / "iyw-claw.exe");
-        VerifyEnvironmentBinary(backup / "iyw-environment.exe");
     }
     // NSIS 在备份前写标记。没有备份时保留完整的旧 app，隔离首次安装留下的残件。
     if (fs::exists(app) && !fs::is_directory(app))
@@ -75,7 +72,6 @@ void ValidateCommitted(FileWork& work) {
     const auto app=work.progress.destination/"app";
     RequireAppVersion(app/"iyw-claw.exe",work.progress.version,work);
     VerifySignature(app/"iyw-claw.exe");
-    VerifyEnvironmentBinary(EnvironmentHelper(work.progress.destination));
     const auto missing=MissingPresetComponents(work);std::vector<std::string> requiredMissing;
     for(const auto& id:missing)if(!IsOptionalPreset(id))requiredMissing.push_back(id);
     if(!requiredMissing.empty())
@@ -136,16 +132,12 @@ void ConfirmCommit(FileWork& work) {
     catch (const std::exception&) { work.progress.events.push_back("安装成功，旧版本复制暂留 staging。"); }
 }
 void RecoverEnvironment(FileWork& work) {
-    const auto staged=work.deployment/"incoming/app/iyw-environment.exe";
-    const auto state=ReadJSON(Journal(work)).at("state").get<std::string>();
-    const bool swapped=state=="swapped"||state=="environment-prepared"||state=="environment-committing";
-    const auto helper=!swapped&&fs::is_regular_file(staged)?staged:EnvironmentHelper(work.progress.destination);
-    VerifyEnvironmentBinary(helper);
     if(work.staging.empty())work.staging=CreateStaging();
     if(work.environmentTransaction.size()!=32||work.environmentTransaction.find_first_not_of("0123456789abcdef")!=std::string::npos)
         throw std::runtime_error("恢复环境事务编号无效。");
-    const auto code=RunCommand({helper,{"install","--phase","recover","--transaction-id",work.environmentTransaction},work.staging/"environment-recover.log",120,work.staging});
-    if(code!=0)throw std::runtime_error("环境事务恢复失败，已保留应用与环境备份。");
+    std::string result,error;
+    if(!RunEnvironment(work,[&]{setup::env::RecoverTransaction(work.environmentTransaction);return std::string();},result,error))
+        throw std::runtime_error("环境事务恢复失败，已保留应用与环境备份："+error);
 }
 void LoadRecovery(FileWork& work) {
     const auto journal=ReadJSON(Journal(work));
@@ -286,11 +278,12 @@ void FinishDirectInstall(FileWork& work,bool success) {
         return;
     }
     SaveDeployment(work,"environment-committing");
-    const auto helper=EnvironmentHelper(work.progress.destination);
-    const auto code=RunCommand({helper,{"install","--phase","commit","--transaction-id",work.environmentTransaction},work.staging/"environment-commit.log",0,work.staging},[&]{Advance(work,0);});
+    work.progress.logPath=work.staging/"environment-commit.log";
+    std::string result,error;
+    const bool committed=RunEnvironment(work,[&]{setup::env::Commit(work.environmentTransaction);return std::string();},result,error);
     if(!EnvironmentWasCommitted(work)) {
-        if(code!=0){RecoverEnvironment(work);SaveDeployment(work,"environment-prepared");throw std::runtime_error("环境提交失败，应用将恢复旧版本。");}
-        throw std::runtime_error("环境助手未生成正确提交回执。");
+        if(!committed){RecoverEnvironment(work);SaveDeployment(work,"environment-prepared");throw std::runtime_error("环境提交失败，应用将恢复旧版本："+error);}
+        throw std::runtime_error("环境事务未生成正确提交回执。");
     }
     ConfirmCommit(work);
 }

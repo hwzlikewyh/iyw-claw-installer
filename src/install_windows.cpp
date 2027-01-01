@@ -1,5 +1,6 @@
 #include "windows_support.h"
 #include "payload.h"
+#include "env.h"
 #ifdef _WIN32
 #include <shellapi.h>
 #include <algorithm>
@@ -130,15 +131,25 @@ void InstallPackage(const Release& release, FileWork& work) {
 void VerifyInstalled(const Release& release, FileWork& work) {
     BeginStage(work, Phase::Finalizing);
     const auto executable = work.progress.destination / "app/iyw-claw.exe";
-    const auto helper = work.progress.destination / "app/iyw-environment.exe";
-    if (!fs::is_regular_file(executable) || !fs::is_regular_file(helper) || !fs::file_size(helper))
-        throw std::runtime_error("安装器已退出，但缺少主程序或运行环境助手。");
+    if (!fs::is_regular_file(executable))
+        throw std::runtime_error("安装器已退出，但缺少主程序。");
     RequireAppVersion(executable,release.version,work);
-    if(work.retainedFiles.size()!=2){VerifySignature(executable);VerifySignature(helper);}
-    if(work.directPayload){RegisterDirectInstall(release,work);}
-    try { if(!work.directPayload)InstallUnifiedInstaller(work.progress.destination); }
-    catch (const std::exception& error) {
-        work.progress.events.push_back(std::string("统一更新入口安装失败，仍可使用原更新方式：") + error.what());
+    if(work.retainedFiles.size()!=1)VerifySignature(executable);
+    // 一次切换后不再分发环境助手；清除旧安装留下的副本。
+    std::error_code ignored;
+    fs::remove(work.progress.destination / "app/iyw-environment.exe", ignored);
+    if(work.directPayload)RegisterDirectInstall(release,work);
+    else {
+        const auto installer = work.progress.destination / "installer";
+        try {
+            const auto resident = InstallUnifiedInstaller(work.progress.destination);
+            // 统一更新入口就位后接替环境修复；NSIS 临时登记的向导副本随之回收。
+            if (setup::env::RefreshMaintenanceWizard(setup::env::Layout::Resolve(), resident)) {
+                fs::remove(installer / "iyw-claw-installer.exe", ignored);
+            }
+        } catch (const std::exception& error) {
+            work.progress.events.push_back(std::string("统一更新入口安装失败，仍可使用原更新方式：") + error.what());
+        }
     }
     work.progress.executable = executable;
     work.progress.detail = Brand().name + " " + release.version + " 已安装，点击下方按钮启动。";

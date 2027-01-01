@@ -2,6 +2,7 @@
 #include "windows_support.h"
 #include "command.h"
 #include "native_identity.h"
+#include "env.h"
 #include <shlobj.h>
 #include <propkey.h>
 #include <propsys.h>
@@ -211,6 +212,9 @@ void RegisterDirectInstall(const Release& release,FileWork& work){
     const auto targets=BackupRegistration(work);
     const auto root=work.progress.destination;const auto exe=root/"app/iyw-claw.exe";
     const auto uninstall=InstallDirectWizard(work);
+    // 常驻向导落盘后刷新环境修复入口，应用侧据此定位环境事务。
+    try{setup::env::RefreshMaintenanceWizard(setup::env::Layout::Resolve(),uninstall);}
+    catch(const std::exception&){}
     Set(setup::Brand().installKey.c_str(),L"InstallRoot",root.wstring());Set(setup::Brand().installKey.c_str(),L"",root.wstring());
     Set(setup::Brand().uninstallKey.c_str(),L"DisplayName",setup::Brand().nameW);Set(setup::Brand().uninstallKey.c_str(),L"DisplayVersion",fs::u8path(release.version).wstring());
     Set(setup::Brand().uninstallKey.c_str(),L"Publisher",L"厦门市虹约产品设计有限公司");Set(setup::Brand().uninstallKey.c_str(),L"InstallLocation",root.wstring());

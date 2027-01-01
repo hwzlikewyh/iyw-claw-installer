@@ -5,6 +5,7 @@
 #include <winhttp.h>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 namespace setup {
 namespace {
@@ -110,7 +111,13 @@ bool TransferHttps(const std::string& url, const Receive& receive, InstallJob& j
             current = Redirect(request.get()); continue;
         }
         if(range&&status==200)return false;
-        if(status!=(range?206u:200u))throw std::runtime_error("安装服务返回 HTTP "+std::to_string(status)+"，请稍后重试。");
+        if(status!=(range?206u:200u)){
+            std::string errorBody;
+            ReadBody(request.get(),[&](const char* bytes,std::size_t count){
+                if(errorBody.size()+count<=64*1024)errorBody.append(bytes,count);
+            },job);
+            throw HttpStatusError(status,std::move(errorBody));
+        }
         if(range){
             wchar_t value[128]{};DWORD length=sizeof(value);
             if(!WinHttpQueryHeaders(request.get(),WINHTTP_QUERY_CONTENT_RANGE,nullptr,value,&length,nullptr))NetworkError("分段响应缺少范围信息");
@@ -122,6 +129,7 @@ bool TransferHttps(const std::string& url, const Receive& receive, InstallJob& j
     throw std::runtime_error("安装包下载重定向次数过多。");
 }
 void ReadHttps(const std::string& url,const Receive& receive,InstallJob& job){TransferHttps(url,receive,job,nullptr);}
+void ValidateDownloadURL(const std::string& url){ParseURL(Wide(url),false);}
 void ReadWebViewStandalone(const Receive& receive,InstallJob& job){
     TransferHttps("https://go.microsoft.com/fwlink/?linkid=2124701",receive,job,nullptr,nullptr,true);
 }

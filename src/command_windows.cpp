@@ -122,20 +122,20 @@ int RunChildCommand(const Command& command,const std::function<void()>& poll,wch
     PROCESS_INFORMATION child{};
     const auto directory=command.directory.empty()?command.executable.parent_path():command.directory;
     if(!CreateProcessW(command.executable.c_str(),arguments.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS|CREATE_UNICODE_ENVIRONMENT,environment,
-        directory.c_str(),&start,&child))throw std::runtime_error("无法启动环境助手。系统错误："+std::to_string(GetLastError()));
+        directory.c_str(),&start,&child))throw std::runtime_error("无法启动子进程。系统错误："+std::to_string(GetLastError()));
     Handle process(child.hProcess),thread(child.hThread);
     const auto started=std::chrono::steady_clock::now();
     for(;;){
         const auto status=WaitForSingleObject(process.get(),150);
         if(status==WAIT_OBJECT_0)break;
-        if(status!=WAIT_TIMEOUT)throw std::runtime_error("等待环境助手失败。");
+        if(status!=WAIT_TIMEOUT)throw std::runtime_error("等待子进程失败。");
         if(poll)poll();
         if(command.timeoutSeconds&&std::chrono::steady_clock::now()-started>std::chrono::seconds(command.timeoutSeconds)){
             TerminateProcess(process.get(),1);WaitForSingleObject(process.get(),5000);
             throw std::runtime_error("环境只读检查超时。");
         }
     }
-    DWORD code=1;if(!GetExitCodeProcess(process.get(),&code))throw std::runtime_error("无法读取环境助手退出码。");
+    DWORD code=1;if(!GetExitCodeProcess(process.get(),&code))throw std::runtime_error("无法读取子进程退出码。");
     return static_cast<int>(code);
 }
 }

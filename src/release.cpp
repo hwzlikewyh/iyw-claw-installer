@@ -5,6 +5,7 @@
 #include <cctype>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 namespace setup {
 namespace {
 constexpr std::uint64_t MaxPackageBytes = 1024 * MiB;
@@ -40,6 +41,10 @@ bool ValidDigest(const std::string& value) {
         [](unsigned char c) { return std::isxdigit(c); });
 }
 }
+HttpStatusError::HttpStatusError(unsigned status, std::string body)
+    : std::runtime_error("安装服务返回 HTTP " + std::to_string(status) + "，请稍后重试。"),
+      status(status), body(std::move(body)) {}
+
 Release ParseRelease(const std::string& body) {
     try {
         const auto envelope = nlohmann::json::parse(body);

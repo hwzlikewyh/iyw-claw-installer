@@ -1,5 +1,6 @@
 #ifndef _WIN32
 #include "unix_support.h"
+#include "env.h"
 #include <sys/stat.h>
 #include <stdexcept>
 #include <fstream>
@@ -10,6 +11,14 @@ fs::path AppDirectory(const fs::path& root){
     return root/fs::u8path(setup::Brand().name + ".app");
 #else
     return root/"app";
+#endif
+}
+// 一次切换后不再分发环境助手；清除旧安装留下的副本。
+fs::path RetiredHelper(const fs::path& root){
+#ifdef __APPLE__
+    return root/fs::u8path(setup::Brand().name + ".app/Contents/MacOS/iyw-environment");
+#else
+    return root/"app/usr/bin/iyw-environment";
 #endif
 }
 void RequireNotRunning(FileWork& work){
@@ -80,16 +89,24 @@ void InstallPackage(const Release& release,FileWork& work){
     if(RunCommand({package,{"--appimage-extract"},work.staging/"extract.log",0,work.staging},[&]{Advance(work,0);})!=0)
         throw std::runtime_error("AppImage 解压失败，请查看日志。");
     const auto source=work.staging/"squashfs-root";
-    if(!fs::is_regular_file(source/"AppRun")||!fs::is_regular_file(source/"usr/bin/iyw-environment"))
-        throw std::runtime_error("安装包缺少应用或环境助手。");
+    if(!fs::is_regular_file(source/"AppRun"))
+        throw std::runtime_error("安装包缺少应用。");
     RequireBrandRuntime(source/"usr/bin/iyw-claw");
     SwapApp(source,work);
 #endif
 }
 void VerifyInstalled(const Release& release,FileWork& work){
     BeginStage(work,Phase::Finalizing);const auto executable=AppExecutable(work.progress.destination);
-    if(!fs::is_regular_file(executable)||!fs::is_regular_file(EnvironmentHelper(work.progress.destination)))
+    if(!fs::is_regular_file(executable))
         throw std::runtime_error("安装后的应用文件不完整。");
+    std::error_code ignored;fs::remove(RetiredHelper(work.progress.destination),ignored);
+    // 常驻向导接替环境修复；放在环境根目录，不污染应用安装目录。失败只提示，不影响已安装的应用。
+    try{
+        const auto layout=setup::env::Layout::Resolve();
+        setup::env::RefreshMaintenanceWizard(layout,InstallUnifiedInstaller(layout.root));
+    }catch(const std::exception& error){
+        work.progress.events.push_back(std::string("环境修复入口安装失败，需要时请重新运行安装向导：")+error.what());
+    }
     VerifyMacBundle(AppDirectory(work.progress.destination),release,work.staging/"installed-check.log");
     work.progress.executable=executable;work.progress.detail=Brand().name+" "+release.version+" 已就绪。";
 }
@@ -102,8 +119,7 @@ bool ReuseApplication(const Release& release,FileWork& work){
 #else
     const auto active=work.progress.destination/"app/.iyw-installed-release";
     const auto receipt=fs::is_regular_file(active)?active:work.progress.destination/"installed-release.json";
-    if(!fs::is_regular_file(receipt)||!fs::is_regular_file(AppExecutable(work.progress.destination))||
-        !fs::is_regular_file(EnvironmentHelper(work.progress.destination)))return false;
+    if(!fs::is_regular_file(receipt)||!fs::is_regular_file(AppExecutable(work.progress.destination)))return false;
     const auto saved=ReadOutput(receipt);
     if(saved!=release.version+"\n"+release.sha256+"\n")return false;
     try{RequireBrandRuntime(work.progress.destination/"app/usr/bin/iyw-claw");}

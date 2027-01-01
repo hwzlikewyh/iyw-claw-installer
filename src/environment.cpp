@@ -1,10 +1,13 @@
 #include "release.h"
 #include "command.h"
+#include "env.h"
 #ifdef _WIN32
 #include "payload.h"
 #endif
 #include <nlohmann/json.hpp>
+#include <chrono>
 #include <fstream>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <algorithm>
@@ -62,7 +65,7 @@ void PollEnvironmentProgress(FileWork& work){
     static const std::map<std::string,std::string> names={{"checking","检查已有组件"},{"resolving","查询环境计划"},
         {"downloading","下载缺失或损坏的组件"},{"extracting","解压环境组件"},{"verifying","校验组件"},
         {"reusing","复用健康组件"},{"commit","提交运行环境"},{"committed","运行环境已就绪"}};
-    const auto found=names.find(phase);work.progress.detail=found==names.end()?"环境助手正在处理组件":found->second;
+    const auto found=names.find(phase);work.progress.detail=found==names.end()?"安装向导正在处理环境组件":found->second;
     const auto log=work.progress.logPath;
     if(fs::is_regular_file(log)){
         std::ifstream output(log,std::ios::binary);const auto size=fs::file_size(log);
@@ -74,6 +77,27 @@ void PollEnvironmentProgress(FileWork& work){
         }
     }
     work.progress.phaseTotal=10000;work.progress.phaseDone=std::min(value,10000u);work.job.Publish(work.progress);
+}
+bool RunEnvironment(FileWork& work,const std::function<std::string()>& operation,std::string& result,std::string& error){
+    if(work.progress.logPath.empty())work.progress.logPath=work.staging/"environment.log";
+    std::ofstream log(work.progress.logPath,std::ios::binary|std::ios::trunc);
+    if(!log){error="无法创建环境事务日志："+work.progress.logPath.u8string();return false;}
+    // 并行准备线程会同时触发回调：行写入与界面刷新都必须串行。
+    std::mutex tickMutex;auto last=std::chrono::steady_clock::now();
+    setup::env::progress::Configure(work.staging/"environment-progress.ini");
+    setup::env::SetProgressLineSink([&log](const setup::env::Json& line){log<<line.dump()<<'\n';log.flush();});
+    setup::env::SetProgressTick([&]{
+        std::lock_guard<std::mutex> guard(tickMutex);
+        const auto now=std::chrono::steady_clock::now();
+        if(now-last<std::chrono::milliseconds(150))return;
+        last=now;PollEnvironmentProgress(work);
+    });
+    struct Reset{~Reset(){setup::env::SetProgressLineSink(nullptr);setup::env::SetProgressTick(nullptr);}} reset;
+    try{result=operation();return true;}
+    catch(const std::exception& failure){
+        log<<"environment transaction failed: "<<failure.what()<<'\n';log.flush();
+        error=failure.what();return false;
+    }
 }
 void CheckEnvironment(FileWork& work){
     if(CurrentPlatform().target=="windows7"){
@@ -87,7 +111,7 @@ void CheckEnvironment(FileWork& work){
         if(!components.is_array()){work.progress.checks.push_back("运行环境清单结构异常，将重新准备。");return;}
         for(const auto* name:{"node","git","uv"}){
             const bool found=std::any_of(components.begin(),components.end(),[&](const Json& item){return item.is_object()&&item.value("componentId","")==name;});
-            work.progress.checks.push_back(std::string(name)+(found?"：已有受管记录，安装后检查健康状态。":"：缺少受管记录，将由环境助手补齐。"));
+            work.progress.checks.push_back(std::string(name)+(found?"：已有受管记录，安装后检查健康状态。":"：缺少受管记录，将由安装向导补齐。"));
         }
     }
     work.job.Publish(work.progress);
@@ -97,18 +121,6 @@ void PrepareEnvironment(const Release& release,FileWork& work,bool preparedByIns
     if(work.directPayload){PrepareDirectEnvironment(release,work);return;}
 #endif
     BeginStage(work,Phase::Environment);
-    const auto helper=EnvironmentHelper(work.progress.destination);
-    if(!fs::is_regular_file(helper))throw std::runtime_error("缺少应用自带的环境助手，请重新下载安装包。");
-    if(work.retainedFiles.size()!=2)VerifyEnvironmentBinary(helper);
-    const auto identity=work.staging/"helper-identity.json";
-    if(RunCommand({helper,{"--identity"},identity,15})!=0)throw std::runtime_error("环境助手无法在当前系统运行。");
-    try{
-        const auto platform=CurrentPlatform();const auto actual=Json::parse(ReadOutput(identity));
-        if(actual.value("distributionTarget","")!=platform.target)throw std::runtime_error("环境助手与当前系统不匹配。");
-        const auto target=actual.value("target",std::string());
-        const std::string expected=platform.arch=="aarch64"?"aarch64-":platform.arch=="i686"?"i686-":"x86_64-";
-        if(target.rfind(expected,0)!=0)throw std::runtime_error("环境助手 CPU 架构与本机不匹配。");
-    }catch(const Json::exception&){throw std::runtime_error("环境助手身份无效。");}
     if(CurrentPlatform().target=="windows7"){
         work.progress.events.push_back("Win7 最低可用模式：跳过 Node、Git、uv 和浏览器能力组件，保留主程序对话功能。");
         return;
@@ -125,28 +137,33 @@ void PrepareEnvironment(const Release& release,FileWork& work,bool preparedByIns
             }
             std::string names;
             for (const auto& item : requiredMissing) { if (!names.empty()) names += ", "; names += item; }
-            throw std::runtime_error("正式安装器返回后，目标运行环境缺少组件或版本不匹配：" + names + "。请查看环境助手日志。");
+            throw std::runtime_error("正式安装器返回后，目标运行环境缺少组件或版本不匹配：" + names + "。请查看安装向导日志。");
         }
         work.progress.detail="正在补齐缺失或损坏的运行环境";work.job.Publish(work.progress);
         work.progress.logPath=work.staging/"environment-repair.log";
         std::string selected;
         for(const auto& id:missing){if(!selected.empty())selected+=",";selected+=id;}
         if(selected.empty())for(const auto& component:work.progress.presets){if(!selected.empty())selected+=",";selected+=component.id;}
-        std::vector<std::string> args{"repair","--app-version",release.version,"--progress-file",(work.staging/"environment-progress.ini").u8string()};
-        if(!selected.empty()){args.push_back("--components");args.push_back(selected);}
-        const auto code=RunCommand({helper,args,work.progress.logPath,0},[&]{PollEnvironmentProgress(work);});
+        std::optional<std::vector<std::string>> selection;
+        if(!selected.empty())selection=setup::env::Split(selected,',');
+        std::string result,error;
+        const bool repaired=RunEnvironment(work,[&]{
+            const auto transaction=setup::env::PrepareRepair(release.version,selection);
+            setup::env::Commit(transaction);
+            return transaction;
+        },result,error);
         const auto remaining=MissingPresetComponents(work);
         const auto requiredRemaining=RequiredMissing(remaining);
-        if(code!=0&&(!requiredRemaining.empty()||!Compatible(Inventory(),release)||
+        if(!repaired&&(!requiredRemaining.empty()||!Compatible(Inventory(),release)||
             (remaining.empty()&&!RequiredMissing(missing).empty())))
-            throw std::runtime_error("环境组件修复失败，退出码："+std::to_string(code)+"，日志："+work.progress.logPath.u8string());
+            throw std::runtime_error("环境组件修复失败："+error+"。日志："+work.progress.logPath.u8string());
         if(!requiredRemaining.empty()){
             std::string names;for(const auto& item:requiredRemaining){if(!names.empty())names+=", ";names+=item;}
             throw std::runtime_error("预置组件仍有缺项或版本不符："+names+"。已停止启动应用。");
         }
         if(!Compatible(Inventory(),release))throw std::runtime_error("运行环境基础组件仍未完整就绪，已停止启动应用。");
-        if(!remaining.empty()||code!=0) {
-            work.progress.events.push_back("基础环境检查通过；可选浏览器组件暂未就绪，仅浏览器能力暂不可用，可在应用内修复。环境助手退出码："+std::to_string(code));
+        if(!remaining.empty()||!repaired) {
+            work.progress.events.push_back("基础环境检查通过；可选浏览器组件暂未就绪，仅浏览器能力暂不可用，可在应用内修复。"+(error.empty()?"":"原因："+error));
             return;
         }
     }

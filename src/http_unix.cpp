@@ -3,15 +3,20 @@
 #include <curl/curl.h>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 #include <cctype>
 #include <sstream>
 namespace setup {
 namespace {
-struct Transfer {const Receive& receive;InstallJob& job;std::exception_ptr error;std::string location;long status=0;bool ranged=false;std::string range;};
+struct Transfer {const Receive& receive;InstallJob& job;std::exception_ptr error;std::string location;long status=0;bool ranged=false;std::string range;std::string errorBody;};
 size_t Body(char* bytes,size_t size,size_t count,void* context){
     auto& transfer=*static_cast<Transfer*>(context);
     if(transfer.ranged&&transfer.status==200)return 0;
-    if(transfer.status!=(transfer.ranged?206:200))return size*count;
+    if(transfer.status!=(transfer.ranged?206:200)){
+        // 保留错误响应正文，供调用方区分可重试与永久失败。
+        if(transfer.errorBody.size()+size*count<=64*1024)transfer.errorBody.append(bytes,size*count);
+        return size*count;
+    }
     try{CheckCancel(transfer.job);transfer.receive(bytes,size*count);return size*count;}
     catch(...){transfer.error=std::current_exception();return 0;}
 }
@@ -68,7 +73,7 @@ bool TransferHttps(const std::string& url,const Receive& receive,InstallJob& job
         if(result!=CURLE_OK){CheckCancel(job);throw std::runtime_error("下载失败："+std::string(curl_easy_strerror(result)));}
         long status=0;curl_easy_getinfo(request.get(),CURLINFO_RESPONSE_CODE,&status);
         if(status>=300&&status<=399){if(body)throw std::runtime_error("环境计划不允许重定向。");current=transfer.location;continue;}
-        if(status!=(range?206:200))throw std::runtime_error("安装服务返回 HTTP "+std::to_string(status));
+        if(status!=(range?206:200))throw HttpStatusError(static_cast<unsigned>(status),std::move(transfer.errorBody));
         if(range&&transfer.range.rfind("bytes "+std::to_string(range->first)+"-"+std::to_string(range->second)+"/",0)!=0)
             throw std::runtime_error("下载分段范围不匹配。");
         return true;
@@ -76,6 +81,7 @@ bool TransferHttps(const std::string& url,const Receive& receive,InstallJob& job
     throw std::runtime_error("下载重定向过多。");
 }
 void ReadHttps(const std::string& url,const Receive& receive,InstallJob& job){TransferHttps(url,receive,job,nullptr);}
+void ValidateDownloadURL(const std::string& url){ValidateURL(url);}
 void PostHttps(const std::string& url,const std::string& body,const Receive& receive,InstallJob& job){TransferHttps(url,receive,job,nullptr,&body);}
 bool ReadHttpsRange(const std::string& url,const std::pair<std::uint64_t,std::uint64_t>& range,const Receive& receive,InstallJob& job){
     return TransferHttps(url,receive,job,&range);

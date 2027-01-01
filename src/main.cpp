@@ -6,6 +6,7 @@
 #endif
 #include "window.h"
 #include "release.h"
+#include "env.h"
 #include <wx/app.h>
 #include <wx/image.h>
 #include <wx/msgdlg.h>
@@ -15,6 +16,8 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string>
+#include <vector>
 #include <iostream>
 #ifdef _WIN32
 #include "payload_elevation.h"
@@ -24,6 +27,24 @@
 #endif
 
 namespace {
+// environment 标记表示本向导能自行承担运行环境事务；随包向导必须具备。
+// 各平台都要能查询：macOS 与 Linux 的随包向导在暂存时由发布流水线核对。
+std::string Capabilities() {
+#ifdef _WIN32
+    return R"({"protocol":2,"payload":"app_payload_zip","target":"windows","arch":"x86_64","runtime_branding":1,"environment":1,"nsis_targets":["windows/x86_64","windows/i686"]})";
+#elif defined(__APPLE__)
+    return R"({"protocol":2,"payload":"app_payload_zip","target":"macos","arch":"universal","environment":1})";
+#else
+#if defined(__x86_64__)
+    const auto* arch = "x86_64";
+#elif defined(__aarch64__)
+    const auto* arch = "aarch64";
+#else
+    const auto* arch = "unknown";
+#endif
+    return std::string(R"({"protocol":2,"payload":"app_payload_zip","target":"linux","arch":")") + arch + R"(","environment":1})";
+#endif
+}
 std::optional<setup::UpdateRequest> ParseUpdateRequest(int argc, wxChar** argv) {
     std::map<std::string, std::string> values;
     bool update = false;
@@ -140,12 +161,6 @@ public:
             } catch(const std::exception&) { processResult_=1; }
             return true;
         }
-        if(argc==2&&wxString(argv[1])==wxS("--capabilities")) {
-            std::cout << "{\"protocol\":2,\"payload\":\"app_payload_zip\",\"target\":\"windows\",\"arch\":\"x86_64\","
-                "\"runtime_branding\":1,\"nsis_targets\":[\"windows/x86_64\",\"windows/i686\"]}" << std::endl;
-            capabilityMode_=true;
-            return true;
-        }
         if(argc==3&&wxString(argv[1])==wxS("--uninstall-root")) {
             try{setup::LoadInstalledBrand(setup::fs::path(wxString(argv[2]).ToStdWstring()));}
             catch(const std::exception& error){wxMessageBox(wxString::FromUTF8(error.what()),wxS("卸载未完成"),wxOK|wxICON_ERROR);return false;}
@@ -155,6 +170,27 @@ public:
             return false;
         }
 #endif
+        if(argc==2&&wxString(argv[1])==wxS("--capabilities")) {
+            std::cout << Capabilities() << std::endl;
+            capabilityMode_=true;
+            return true;
+        }
+        // 运行环境事务由向导自身承担；命中子命令时不进入图形界面。
+        {
+            std::vector<std::string> arguments;
+            for (int index = 1; index < argc; ++index) {
+#ifdef _WIN32
+                arguments.emplace_back(wxString(argv[index]).ToUTF8().data());
+#else
+                arguments.emplace_back(argv[index]);
+#endif
+            }
+            if (const auto code = setup::env::RunCli(arguments)) {
+                capabilityMode_ = true;
+                processResult_ = *code;
+                return true;
+            }
+        }
         return OpenWizard();
     }
 private:

@@ -33,6 +33,8 @@ add_subdirectory("${WX_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/wx" EXCLUDE_FROM_ALL)
 add_executable(iyw-installer WIN32 MACOSX_BUNDLE
   src/system_compatibility.cpp src/main.cpp src/installer.cpp src/release.cpp src/candidate.cpp src/brand_install.cpp src/brand_runtime.cpp src/download.cpp src/progress.cpp src/environment.cpp
   src/environment_plan.cpp src/environment_inventory.cpp src/environment_prefetch.cpp src/controls.cpp
+  src/env_core.cpp src/env_client.cpp src/env_archive.cpp src/env_inventory.cpp src/env_activation.cpp src/env_process.cpp
+  src/env_driver.cpp src/env_platform.cpp src/env_macos_git.cpp src/env_maintenance.cpp src/env_install.cpp src/env_updates.cpp src/env_cli.cpp
   src/window.cpp src/window_paint.cpp src/window_art.cpp src/window_motion.cpp src/window_progress.cpp src/window_actions.cpp src/window_update.cpp)
 target_link_libraries(iyw-installer PRIVATE wx::core wx::base)
 target_compile_definitions(iyw-installer PRIVATE wxDEBUG_LEVEL=0)

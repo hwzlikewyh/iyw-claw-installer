@@ -90,21 +90,50 @@ Windows 更新后提示“无法打开此应用”的本机根因、修复记录
 实际下载清单以服务器过滤 `installOnInitialize`、生命周期、制品状态及绑定后的结果为准。
 
 当前 Windows x64 计划包括 Node、Git、uv、Chromix、agent-browser、OfficeCLI、Agent Reach、
-电脑操作驱动。向导不根据本机浏览器开关再删减计划。环境助手通过明确的组件选择补齐缺项，
+电脑操作驱动。向导不根据本机浏览器开关再删减计划。向导通过明确的组件选择补齐缺项，
 结束前再次比对每个组件的版本、制品 ID、摘要身份与入口。可选组件（包括 OfficeCLI、
 Agent Reach、电脑操作驱动和浏览器组件）缺失或准备失败只记录告警，安装仍完成；
 预览使用应用内嵌能力，其他按需能力可在应用内修复。Node、Git、uv 等必需组件缺失及应用签名校验失败仍阻止完成；未通过摘要校验的组件不激活。
 后台关闭的本地嵌入模型不下载，不恢复已经停用的本地模型架构。
 
+## 运行环境事务
+
+运行环境的下载、校验、解压、激活、清单提交与恢复全部由向导自身承担，应用不再分发独立的
+`iyw-environment`。命令行入口不打开图形界面：
+
+```text
+<向导> environment <diagnose|check-updates|cache-update|apply-update|install-computer-driver|
+  remove-computer-driver|repair|install --phase prepare|commit|recover>
+  [--app-version V] [--components a,b] [--expected V] [--transaction-id T] [--progress-file P]
+```
+
+`diagnose` 输出 `{"status":"healthy|corrupt|missing"}`，健康退出 0，缺失或损坏退出 10；
+其余失败在标准错误输出 `environment: <原因>`，退出码区分网络（20）、完整性（21）、
+不支持（22）、占用（11）、计划不匹配（24）、权限（31）和其他失败（30）。
+进度以 JSON 行写入标准输出，`--progress-file` 同时写入 ini 状态文件。
+`--capabilities` 额外报告 `"environment":1`，随包向导必须具备该标记；macOS 与 Linux 的向导
+同样支持该参数，`target` 分别为 `macos`（`universal`）和 `linux`（当前架构）。
+
+安装或提交成功后，向导把自身保存为常驻副本，并在用户目录写入 `maintenance/repair.json`：
+Windows 位于安装根的 `installer/`，macOS 与 Linux 位于环境根的 `installer/`（macOS 保留完整应用包）。
+应用按 `IYW_CLAW_INSTALLER_PATH`、该文件或应用包内的 `wizard/wizard.json` 定位向导来修复和更新环境，
+都找不到时提示重新安装应用。向导启动时按自身品牌设置 `IYW_CLAW_BRAND_HOME` 作为环境根目录。
+提交后清除旧安装遗留的 `iyw-environment` 副本与 `environment-maintainer` 组件目录。
+切换后旧安装需要重新安装应用，旧应用自带的更新方式不再适用于新环境。
+
+macOS 11 的 Git 只提供基础功能：对已核验的 Git 2.53.0+dugite.4 归档，向导在受管暂存目录内
+移除 LFS、凭据管理器及其不兼容运行文件，写入明确失败的提示入口，并登记 `git-basic` 入口；
+其他版本不推断兼容。
+
 ## 性能上限
 
 - 主包最多 3 路 HTTP Range 下载；先探测支持，服务器不支持时顺序下载。
-- 向导预取最多 2 个包同时下载；环境助手准备阶段按 CPU 核数最多 4 个 worker 并行下载、解压和校验，与主包阶段分开。
+- 向导预取最多 2 个包同时下载；环境准备阶段按 CPU 核数最多 4 个 worker 并行下载、解压和校验，与主包阶段分开。
 - 每路固定缓冲，直接写磁盘，不把整个安装包读入内存；UI 进度最多每 100 ms 更新一次。
 - 组件激活和环境清单提交保持串行；健康组件直接复用，不重复下载、解包或全量扫描。
 - 版本、制品身份和入口状态匹配的已安装组件跳过下载、重装与全量内容扫描。
 - 普通安装的轻量检查不保证发现非入口文件损坏或同大小内容变化；显式修复保留全量校验。
-- Windows 后台安装线程和环境助手使用较低调度优先级，只允许同一用户运行一个向导实例。
+- Windows 后台安装线程使用较低调度优先级，环境准备派生的子进程同样使用较低优先级；只允许同一用户运行一个向导实例。
 - 动画以实际时间推进、缓存静态画面；最小化暂停，闲置约 8 秒后停止，交互时恢复。
 - 安装中每 4.5 秒轮播一组使用短句，淡出淡入并轻微上移；关闭系统动画时固定显示，完成即退出轮播。
 
@@ -138,13 +167,12 @@ WX_SOURCE_DIR=/path/to/wxWidgets ./scripts/build-unix.sh
 macOS 支持路径为 Intel / Apple Silicon，安装向导构建基线为 11.0；按实际系统版本查询兼容应用与组件，检查签名、应用标识、版本和包内最低系统要求后部署。macOS 11 仍需兼容制品和实机验收，见 [系统兼容](docs/macos-system-compatibility.md)。
 Linux 检查 glibc 2.35+、GTK 3、WebKitGTK 4.1；从签名 AppImage 解包运行，避免目标机依赖 FUSE。
 两端先在用户目录暂存，保留旧 app 备份，环境和应用检查失败时恢复旧 app。
-系统库缺失时提供具体包名；Node、Git、uv 等受管组件由环境助手补齐。
+系统库缺失时提供具体包名；Node、Git、uv 等受管组件由向导自身补齐。
 
 当前已实测 Windows 11 安装复用；macOS 通用版及 Linux x64/ARM64 已完成原生编译、
 打包和欢迎窗口启动检查。更多受支持的 Windows 版本，以及 macOS/Linux 的完整安装、升级、
 回退与环境补齐仍需实机验收，不能将构建成功等同于全部兼容性验收。
-相邻 `iyw-claw` 环境助手已移除无条件排除 Open Computer Use 的过滤；
-这项修复需随新版正式应用发布后，旧 Linux 制品才会获得相应行为。
+环境事务并入向导后，Open Computer Use 不再被无条件排除；旧应用随重新安装获得这一行为。
 
 源码与验证记录见 `docs/design.md`、`docs/verification.md`，最新截图为 `docs/final-*.png`。
 安装动效演示见 `docs/install-motion.gif`，使用隔离模拟进度录制，正式程序仍按实际进度运行。

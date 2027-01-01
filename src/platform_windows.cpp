@@ -72,8 +72,7 @@ fs::path UserHome(){
     if(FAILED(SHGetFolderPathW(nullptr,CSIDL_PROFILE,nullptr,SHGFP_TYPE_CURRENT,path)))
         throw std::runtime_error("无法读取当前用户目录。");return fs::path(path);
 }
-fs::path EnvironmentHelper(const fs::path& root){return root/"app/iyw-environment.exe";}
-void InstallUnifiedInstaller(const fs::path& root) {
+fs::path InstallUnifiedInstaller(const fs::path& root) {
     wchar_t buffer[32768]{};
     constexpr DWORD capacity = static_cast<DWORD>(sizeof(buffer) / sizeof(buffer[0]));
     const auto length = GetModuleFileNameW(nullptr, buffer, capacity);
@@ -87,7 +86,7 @@ void InstallUnifiedInstaller(const fs::path& root) {
         std::ofstream marker(markerPath, std::ios::binary | std::ios::trunc);
         if (!marker) throw std::runtime_error("无法保存统一安装向导版本标记。");
         marker << "1\n";
-        return;
+        return destination;
     }
     VerifySignature(source);
     fs::create_directories(destination.parent_path());
@@ -100,29 +99,23 @@ void InstallUnifiedInstaller(const fs::path& root) {
     std::ofstream marker(markerPath, std::ios::binary | std::ios::trunc);
     if (!marker) throw std::runtime_error("无法保存统一安装向导版本标记。");
     marker << "1\n";
+    return destination;
 }
-void VerifyEnvironmentBinary(const fs::path& helper){VerifySignature(helper);}
 bool ReuseApplication(const Release& release,FileWork& work){
     if(work.directPayload&&(fs::exists(work.progress.destination/"staging/direct-install.json")||
                            fs::exists(work.progress.destination/LegacyPendingMarker)))return false;
     const auto executable=work.progress.destination/"app/iyw-claw.exe";
-    const auto helper=EnvironmentHelper(work.progress.destination);
-    if(!fs::is_regular_file(executable)||!fs::is_regular_file(helper))return false;
+    if(!fs::is_regular_file(executable))return false;
     try{
-        auto appLock=OpenLocked(executable),helperLock=OpenLocked(helper);
+        auto appLock=OpenLocked(executable);
         RequireAppVersion(executable,release.version,work);
-        VerifySignature(executable);VerifySignature(helper);
+        VerifySignature(executable);
         RequireBrandRuntime(executable);
         if(work.directPayload) {
-            const auto output=work.staging/"reuse-helper-identity.json";
-            if(RunCommand({helper,{"--identity"},output,15})!=0)return false;
-            const auto identity=nlohmann::json::parse(ReadOutput(output));
-            if(identity.value("installerProtocol",0)!=2)return false;
             for(const auto* path:{"resources/bundle/index.html","xinghe-resources/runtime.json","native-share/config.json","native-share/register.ps1","native-share/share-resources.ps1","native-share/IywAssistant.ShareTarget.msix","installer/webview2-setup.exe"})
                 if(!fs::is_regular_file(work.progress.destination/"app"/fs::u8path(path)))return false;
         }
         work.retainedFiles.emplace_back(appLock.release(),HandleClose{});
-        work.retainedFiles.emplace_back(helperLock.release(),HandleClose{});
     }catch(const std::exception&){return false;}
     work.progress.events.push_back("主程序版本与签名匹配，复用已安装的应用，跳过下载与重装。");
     work.progress.detail="检测到相同稳定版，正在复用主程序";work.job.Publish(work.progress);return true;

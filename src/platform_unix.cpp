@@ -10,13 +10,103 @@
 #include <cstdlib>
 #include <stdexcept>
 #ifdef __APPLE__
+#include <mach-o/dyld.h>
 #include <sys/sysctl.h>
 #else
 #include <gnu/libc-version.h>
 #endif
 extern char** environ;
 namespace setup {
-void InstallUnifiedInstaller(const fs::path&) {}
+namespace {
+// 常驻向导接替环境修复后，应用按登记的绝对路径调用它；路径必须指向真实文件而不是链接。
+fs::path CurrentExecutable(){
+#ifdef __APPLE__
+    std::uint32_t size=0;
+    _NSGetExecutablePath(nullptr,&size);
+    std::vector<char> buffer(static_cast<std::size_t>(size)+1);
+    if(_NSGetExecutablePath(buffer.data(),&size)!=0)throw std::runtime_error("无法定位统一安装向导自身。");
+    buffer[buffer.size()-1]='\0';
+    std::error_code error;
+    const auto resolved=fs::canonical(fs::path(buffer.data()),error);
+    return error?fs::path(buffer.data()):resolved;
+#else
+    std::vector<char> buffer(4096);
+    for(;;){
+        const auto length=::readlink("/proc/self/exe",buffer.data(),buffer.size());
+        if(length<0)throw std::runtime_error("无法定位统一安装向导自身。");
+        if(static_cast<std::size_t>(length)<buffer.size())return fs::path(std::string(buffer.data(),static_cast<std::size_t>(length)));
+        buffer.resize(buffer.size()*2);
+    }
+#endif
+}
+void WriteUnifiedMarker(const fs::path& markerPath){
+    std::ofstream marker(markerPath,std::ios::binary|std::ios::trunc);
+    if(!marker)throw std::runtime_error("无法保存统一安装向导版本标记。");
+    marker<<"1\n";
+}
+#ifdef __APPLE__
+// macOS 上向导只在应用包内运行；常驻副本保留完整应用包，入口指向包内可执行文件。
+fs::path AppBundleOf(const fs::path& executable){
+    for(auto directory=executable.parent_path();!directory.empty()&&directory!=directory.parent_path();
+        directory=directory.parent_path()){
+        if(directory.extension()==".app")return directory;
+    }
+    return {};
+}
+#endif
+}
+fs::path InstallUnifiedInstaller(const fs::path& root){
+    const auto source=CurrentExecutable();
+    if(!fs::is_regular_file(source))throw std::runtime_error("无法定位统一安装向导自身。");
+    const auto directory=root/"installer";
+    fs::create_directories(directory);
+    const auto markerPath=directory/"unified-installer.v1";
+    std::error_code error,ignored;
+#ifdef __APPLE__
+    const auto bundle=AppBundleOf(source);
+    if(bundle.empty())throw std::runtime_error("无法定位安装向导应用包。");
+    const auto destination=directory/bundle.filename();
+    const auto resident=destination/"Contents/MacOS"/source.filename();
+    if(fs::equivalent(source,resident,error)&&!error){WriteUnifiedMarker(markerPath);return resident;}
+    const auto temporary=directory/(bundle.filename().string()+".new");
+    const auto previous=directory/(bundle.filename().string()+".old");
+    fs::remove_all(temporary,ignored);
+    fs::copy(bundle,temporary,fs::copy_options::recursive|fs::copy_options::copy_symlinks,error);
+    if(error){fs::remove_all(temporary,ignored);throw std::runtime_error("无法保存统一安装向导。");}
+    // 先把旧副本挪开再切换；切换失败时恢复旧副本，修复入口始终指向可用向导。
+    fs::remove_all(previous,ignored);
+    const bool hadPrevious=fs::exists(destination,ignored);
+    if(hadPrevious){
+        fs::rename(destination,previous,error);
+        if(error){fs::remove_all(temporary,ignored);throw std::runtime_error("无法替换统一安装向导。");}
+    }
+    fs::rename(temporary,destination,error);
+    if(error){
+        if(hadPrevious){std::error_code restore;fs::rename(previous,destination,restore);}
+        fs::remove_all(temporary,ignored);throw std::runtime_error("无法保存统一安装向导。");
+    }
+    fs::remove_all(previous,ignored);
+    // 拷贝不保证保留可执行位；常驻入口必须能直接运行。
+    fs::permissions(resident,fs::perms::owner_all|fs::perms::group_read|fs::perms::group_exec|
+        fs::perms::others_read|fs::perms::others_exec,error);
+    if(error)throw std::runtime_error("无法设置统一安装向导权限。");
+    WriteUnifiedMarker(markerPath);
+    return resident;
+#else
+    const auto destination=directory/fs::u8path(setup::Brand().installerName);
+    if(fs::equivalent(source,destination,error)&&!error){WriteUnifiedMarker(markerPath);return destination;}
+    const auto temporary=destination.string()+".new";
+    fs::copy_file(source,temporary,fs::copy_options::overwrite_existing,error);
+    if(error){fs::remove(temporary,ignored);throw std::runtime_error("无法保存统一安装向导。");}
+    fs::permissions(temporary,fs::perms::owner_all|fs::perms::group_read|fs::perms::group_exec|
+        fs::perms::others_read|fs::perms::others_exec,error);
+    if(error){fs::remove(temporary,ignored);throw std::runtime_error("无法设置统一安装向导权限。");}
+    fs::rename(temporary,destination,error);
+    if(error){fs::remove(temporary,ignored);throw std::runtime_error("无法保存统一安装向导。");}
+    WriteUnifiedMarker(markerPath);
+    return destination;
+#endif
+}
 void LaunchExistingForUpdate(const fs::path&) {}
 fs::path UserHome(){
     struct passwd user{},*result=nullptr;std::vector<char> buffer(16384);
@@ -64,16 +154,6 @@ fs::path AppExecutable(const fs::path& root){
 #else
     return root/"app/AppRun";
 #endif
-}
-fs::path EnvironmentHelper(const fs::path& root){
-#ifdef __APPLE__
-    return root/fs::u8path(setup::Brand().name + ".app/Contents/MacOS/iyw-environment");
-#else
-    return root/"app/usr/bin/iyw-environment";
-#endif
-}
-void VerifyEnvironmentBinary(const fs::path& helper){
-    if(access(helper.c_str(),X_OK)!=0)throw std::runtime_error("环境助手不可执行，请检查应用文件权限。");
 }
 void CheckSystem(FileWork& work){
     if(geteuid()==0)throw std::runtime_error("请用普通用户运行安装向导，避免将运行环境安装到 root 账户。");
