@@ -7,6 +7,17 @@
 #include <stdexcept>
 namespace setup {
 namespace {
+bool RetainedOptional(const env::PreparedComponent& prepared) {
+    // 升级允许沿用已经健康检查的可选组件。新制品及必需组件不能走这条路径。
+    if (prepared.staged || !IsOptionalPreset(prepared.component.componentId)) return false;
+    const auto current = env::LoadCurrent(env::Layout::Resolve());
+    if (!current) return false;
+    return std::any_of(current->components.begin(), current->components.end(), [&](const auto& installed) {
+        return installed.componentId == prepared.component.componentId &&
+            env::ToJson(installed) == env::ToJson(prepared.component);
+    });
+}
+
 void ValidatePrepared(const setup::env::PreparedState& state, const std::string& transaction, FileWork& work) {
     if(state.transactionId!=transaction)throw std::runtime_error("环境事务编号不匹配。");
     if(state.pcVersion!=work.progress.version||state.target!="windows"||state.arch!="x86_64")
@@ -20,8 +31,9 @@ void ValidatePrepared(const setup::env::PreparedState& state, const std::string&
             continue;
         }
         const auto& actual=found->component;
-        const bool identityMatches=actual.artifactId==expected.artifactId&&actual.artifactSha256==expected.sha256&&actual.version==expected.version;
-        if(!identityMatches)
+        const bool identityMatches=actual.artifactId==expected.artifactId&&actual.artifactSha256==expected.sha256&&
+            actual.version==expected.version&&actual.versionId==expected.versionId;
+        if(!identityMatches&&!(expected.optional&&RetainedOptional(*found)))
             throw std::runtime_error("环境事务组件身份与所选计划不一致："+expected.id);
     }
 }

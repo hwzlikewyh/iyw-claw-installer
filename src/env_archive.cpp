@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cerrno>
+#include <cstdlib>
 #include <fstream>
 #include <memory>
 #ifndef _WIN32
@@ -86,13 +88,28 @@ std::uint64_t ScanTotal(const fs::path& path, bool zip) {
     return total;
 }
 
-void WriteEntry(archive* reader, archive_entry* entry, const fs::path& path) {
+struct EntryPaths {
+    const fs::path& destination;
+    const fs::path& output;
+};
+
+void WriteEntry(archive* reader, archive_entry* entry, const EntryPaths& paths) {
+    const auto& path = paths.output;
     CreateDirectories(path.parent_path());
-    const auto temporary = path.parent_path() / fs::u8path(".iyw-extract-" + NewUuid(true) + ".part");
+    // Node.js 的深层目录下追加 UUID 会超过 MAX_PATH。在同一组件的根目录暂存，完成后原子移动。
+    const auto temporary = paths.destination / fs::u8path(".iyw-extract-" + NewUuid(true) + ".part");
     std::string failure;
     {
         std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-        if (!output) throw FileFailure("创建解压临时文件", temporary, 0);
+        if (!output) {
+#ifdef _WIN32
+            unsigned long code = 0;
+            _get_doserrno(&code);
+            throw FileFailure("创建解压临时文件", temporary, static_cast<int>(code));
+#else
+            throw FileFailure("创建解压临时文件", temporary, errno);
+#endif
+        }
         std::vector<char> buffer(256 * 1024);
         std::uint64_t written = 0;
         const auto declared = static_cast<std::uint64_t>(archive_entry_size(entry));
@@ -195,7 +212,7 @@ void UnpackArchive(const fs::path& path, const fs::path& destination, bool zip) 
 #endif
         }
         expanded = CheckedExpanded(expanded, static_cast<std::uint64_t>(archive_entry_size(entry)));
-        WriteEntry(reader.get(), entry, output);
+        WriteEntry(reader.get(), entry, {destination, output});
         const auto now = std::chrono::steady_clock::now();
         if (now - reported >= std::chrono::milliseconds(500)) {
             progress::Extracted(expanded, total);
