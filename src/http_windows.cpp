@@ -13,7 +13,9 @@ struct HttpClose { void operator()(void* handle) const { if (handle) WinHttpClos
 using Http = std::unique_ptr<void, HttpClose>;
 struct Address { std::wstring host, path; INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT; };
 [[noreturn]] void NetworkError(const char* action) {
-    throw std::runtime_error(std::string(action) + "，请检查网络或代理后重试。系统错误：" + std::to_string(GetLastError()));
+    const DWORD code = GetLastError();
+    const char* detail = code == ERROR_WINHTTP_TIMEOUT ? "，请求超时。" : "，请检查网络或代理后重试。";
+    throw std::runtime_error(std::string(action) + detail + "系统错误：" + std::to_string(code));
 }
 std::wstring Wide(const std::string& text) { return fs::u8path(text).wstring(); }
 Address ParseURL(const std::wstring& url, bool webViewDownload) {
@@ -65,8 +67,9 @@ Http OpenRequest(void* connection, const Address& address,const std::wstring& ex
     const std::wstring headers = L"Cache-Control: no-cache\r\n"+extra+
         (body?L"Content-Type: application/json\r\n":L"");
     const DWORD length=body?static_cast<DWORD>(body->size()):0;
-    if (!WinHttpSendRequest(request.get(), headers.c_str(), DWORD(-1),body?const_cast<char*>(body->data()):nullptr,length,length,0) ||
-        !WinHttpReceiveResponse(request.get(), nullptr)) NetworkError("无法连接安装服务");
+    if (!WinHttpSendRequest(request.get(), headers.c_str(), DWORD(-1),body?const_cast<char*>(body->data()):nullptr,length,length,0))
+        NetworkError("发送安装请求失败");
+    if (!WinHttpReceiveResponse(request.get(), nullptr)) NetworkError("未收到安装服务响应");
     return request;
 }
 std::wstring Redirect(void* request) {
