@@ -199,39 +199,73 @@ void RequireAppVersion(const fs::path& path, const std::string& expected, FileWo
     if(actual!=expected)throw std::runtime_error("应用入口版本 "+actual+" 与目标版本 "+expected+" 不一致。");
 }
 namespace {
+using Microsoft::WRL::ComPtr;
+ComPtr<IShellDispatch2> ShellForView(const ComPtr<IDispatch>& document) {
+    ComPtr<IShellFolderViewDual> folder;
+    ComPtr<IDispatch> application;
+    ComPtr<IShellDispatch2> shell;
+    if (!document || FAILED(document.As(&folder)) || !folder) return {};
+    if (folder->get_Application(&application) != S_OK || !application) return {};
+    if (FAILED(application.As(&shell))) return {};
+    return shell;
+}
+ComPtr<IShellDispatch2> FolderWindowShell(const ComPtr<IDispatch>& entry, const fs::path& explorer) {
+    ComPtr<IWebBrowser2> browser;
+    if (!entry || FAILED(entry.As(&browser)) || !browser) return {};
+    _bstr_t path;
+    if (browser->get_FullName(path.GetAddress()) != S_OK || !path.length()) return {};
+    if (_wcsicmp(path, explorer.c_str()) != 0) return {};
+    ComPtr<IDispatch> document;
+    if (browser->get_Document(&document) != S_OK) return {};
+    return ShellForView(document);
+}
+ComPtr<IShellDispatch2> ExplorerWindowShell(IShellWindows& windows) {
+    long count = 0;
+    if (windows.get_Count(&count) != S_OK) return {};
+    const auto explorer = NativeSystemDirectory().parent_path() / L"explorer.exe";
+    // Item 用 VT_I4 表示窗口序号，VT_UI4 会改按窗口类型查询。
+    for (long index = 0; index < count; ++index) {
+        ComPtr<IDispatch> entry;
+        if (windows.Item(_variant_t(index), &entry) != S_OK) continue;
+        if (auto shell = FolderWindowShell(entry, explorer)) return shell;
+    }
+    return {};
+}
+ComPtr<IShellDispatch2> DesktopShell(IShellWindows& windows) {
+    _variant_t desktop(static_cast<long>(CSIDL_DESKTOP)), empty;
+    long hwnd = 0;
+    ComPtr<IDispatch> dispatch;
+    const auto status = windows.FindWindowSW(&desktop, &empty, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &dispatch);
+    if (status == S_FALSE || status == E_NOINTERFACE || (status == S_OK && !dispatch)) return {};
+    if (status != S_OK) throw std::runtime_error("查询 Windows 桌面失败。HRESULT " + std::to_string(status));
+    ComPtr<IServiceProvider> services;
+    ComPtr<IShellBrowser> browser;
+    ComPtr<IShellView> view;
+    ComPtr<IDispatch> background;
+    if (FAILED(dispatch.As(&services)) || !services) return {};
+    if (services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)) != S_OK || !browser) return {};
+    if (browser->QueryActiveShellView(&view) != S_OK || !view) return {};
+    if (view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background)) != S_OK) return {};
+    return ShellForView(background);
+}
 void LaunchFromDesktop(const fs::path& executable, bool restoreSession) {
-    using Microsoft::WRL::ComPtr;
     struct Apartment {
         HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         ~Apartment() { if (SUCCEEDED(result)) CoUninitialize(); }
     } apartment;
-    const auto check = [](HRESULT result) {
-        if (result != S_OK)
-            throw std::runtime_error("无法通过 Windows 桌面启动应用。系统错误：" + std::to_string(result));
-    };
-    if (FAILED(apartment.result) && apartment.result != RPC_E_CHANGED_MODE) check(apartment.result);
+    if (FAILED(apartment.result) && apartment.result != RPC_E_CHANGED_MODE)
+        throw std::runtime_error("初始化 Windows 桌面接口失败。HRESULT " + std::to_string(apartment.result));
     ComPtr<IShellWindows> windows;
-    check(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows)));
-    _variant_t desktop(static_cast<long>(CSIDL_DESKTOP)), empty;
-    long hwnd = 0;
-    ComPtr<IDispatch> dispatch;
-    check(windows->FindWindowSW(&desktop, &empty, SWC_DESKTOP, &hwnd, SWFO_NEEDDISPATCH, &dispatch));
-    ComPtr<IServiceProvider> services;
-    check(dispatch.As(&services));
-    ComPtr<IShellBrowser> browser;
-    check(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser)));
-    ComPtr<IShellView> view;
-    check(browser->QueryActiveShellView(&view));
-    ComPtr<IDispatch> background;
-    check(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background)));
-    ComPtr<IShellFolderViewDual> folder;
-    check(background.As(&folder));
-    ComPtr<IDispatch> application;
-    check(folder->get_Application(&application));
-    ComPtr<IShellDispatch2> shell;
-    check(application.As(&shell));
-    check(shell->ShellExecute(_bstr_t(executable.c_str()), _variant_t(restoreSession ? L"--restore-installer-session" : L""),
-        _variant_t(executable.parent_path().parent_path().c_str()), _variant_t(L"open"), _variant_t(static_cast<long>(SW_SHOWNORMAL))));
+    const auto status = CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows));
+    if (status != S_OK || !windows)
+        throw std::runtime_error("无法连接 Windows 桌面。HRESULT " + std::to_string(status));
+    // 仅在启动前尝试已打开的资源管理器窗口。提权向导不能直接启动应用。
+    auto shell = DesktopShell(*windows.Get());
+    if (!shell) shell = ExplorerWindowShell(*windows.Get());
+    if (!shell) throw std::runtime_error("请先打开文件资源管理器再试，或从开始菜单打开" + Brand().name + "。");
+    const auto result = shell->ShellExecute(_bstr_t(executable.c_str()), _variant_t(restoreSession ? L"--restore-installer-session" : L""),
+        _variant_t(executable.parent_path().parent_path().c_str()), _variant_t(L"open"), _variant_t(static_cast<long>(SW_SHOWNORMAL)));
+    if (result != S_OK) throw std::runtime_error("Windows 未确认启动。请检查应用是否已打开。HRESULT " + std::to_string(result));
 }
 void StartDesktopApp(const fs::path& executable, bool restoreSession) {
     if (IsUserAnAdmin()) {

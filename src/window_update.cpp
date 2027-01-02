@@ -143,7 +143,8 @@ void SetupWindow::UpdateCompactControls() {
     close_->Hide();
     minimize_->Hide();
     path_->Hide(); browse_->Hide(); copy_->Show(failed);
-    canvas_->SetName(failed?wxString::FromUTF8(setup::diagnostics::Reason(snapshot_)):UpdateStage(snapshot_));
+    const auto status = failed ? wxString::FromUTF8(setup::diagnostics::Reason(snapshot_)) : UpdateStage(snapshot_);
+    canvas_->SetName(launchFailed ? inlineMessage_ : status);
     primary_->Show(terminal); secondary_->Show(terminal);
     details_->Show(failed); logs_->Show(failed);
     if (!failed) diagnosticText_->Hide();

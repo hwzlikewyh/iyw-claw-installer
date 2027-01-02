@@ -149,7 +149,7 @@ void SetupWindow::OnPrimary() {
             auto launch = snapshot_;
             if (launch.executable.empty())
                 launch.executable = launch.destination / "app/iyw-claw.exe";
-            setup::LaunchInstalled(launch);
+            setup::LaunchInstalled(launch, updateRequest_ && !updateRequest_->resumedFresh);
             Close();
         }
         catch (const std::exception& error) { inlineMessage_=ToText(error.what());UpdateControls();canvas_->Refresh(); }

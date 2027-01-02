@@ -1,5 +1,17 @@
 # 2026-11-18：更新后主程序无法启动
 
+## 2027-01-02 更新完成后提示系统错误 1
+
+该提示出现在安装事务提交后的启动环节。若安装版本、签名和身份登记均正确，可以关闭向导，从开始菜单打开应用，无需重装。已打开的应用可继续使用。
+
+提升权限的向导委托 Windows 桌面启动应用。微软文档说明 [FindWindowSW](https://learn.microsoft.com/windows/win32/api/exdisp/nf-exdisp-ishellwindows-findwindowsw) 返回 `S_FALSE`（数值 1）表示没有匹配的窗口。旧实现将其按 Win32 系统错误展示，尚未调用启动接口就已退出。
+
+- 首选桌面的文件夹视图。桌面未登记、接口缺失或视图未就绪时，按 [IShellWindows::Item](https://learn.microsoft.com/windows/win32/api/exdisp/nf-exdisp-ishellwindows-item) 的 `VT_I4` 序号查找已打开的文件夹。只使用完整路径为 Windows 根目录下 `explorer.exe` 且能提供文件夹视图的窗口。
+- 仅在发出启动请求前切换入口。每次操作最多调用一次 `ShellExecute`，未获确认时先检查应用是否已打开。没有可用窗口时提示打开文件资源管理器再试，或从开始菜单启动。提升权限的向导不会直接创建应用进程。
+- 应用内更新的自动启动和手动重试均传递 `--restore-installer-session`。新装、首次安装中断后的续装不额外传参。启动失败不重装，也不回滚已提交的更新。
+
+签名候选验收时分别核对桌面正常、桌面未登记但已有文件夹、没有可用窗口后打开文件夹重试这三种情况。确认只启动一次、以桌面用户身份运行、更新会话可恢复，并检查首次安装和普通权限启动不受影响。
+
 ## 2026-12-29 受限语言模式和安装恢复
 
 0.1.452 的故障日志显示 Windows PowerShell 5.1 在设置控制台编码时抛出 `PropertySetterNotSupportedInConstrainedLanguage`。此时下载、SHA-256 与签名均已通过。原脚本还依赖多项受限的 .NET 调用，单独删除编码设置无法完成注册。
